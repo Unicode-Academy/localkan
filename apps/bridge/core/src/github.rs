@@ -220,15 +220,64 @@ pub async fn deploy_target(repo: &str, branch: &str) -> Option<DeployTarget> {
     (sha.len() >= 7).then(|| DeployTarget { repo: repo.to_string(), label, branch: branch.to_string(), sha })
 }
 
+/// Every GitHub Actions run a merge started: those of the merged commit (`on: push`), and,
+/// when a pull request was merged into it, those the merge started on the PR's head commit
+/// (`on: pull_request: types: [closed]`), which GitHub files under that commit instead. Runs
+/// the PR had before its merge (its CI) are left out.
+pub async fn deploy_runs(t: &DeployTarget) -> Result<Vec<Value>> {
+    let mut runs = runs_for_commit(&t.repo, &t.sha).await?;
+    for (head, merged_at) in merged_pr_heads(&t.repo, &t.sha).await {
+        let after: Vec<Value> = runs_for_commit(&t.repo, &head)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r["createdAt"].as_str().is_some_and(|c| c >= merged_at.as_str()))
+            .collect();
+        runs.extend(after);
+    }
+    let mut seen = std::collections::HashSet::new();
+    runs.retain(|r| seen.insert(r["id"].as_u64().unwrap_or(0)));
+    Ok(runs)
+}
+
 /// The GitHub Actions runs of one commit (newest first), in the shape the board shows.
-pub async fn runs_for_commit(repo: &str, sha: &str) -> Result<Vec<Value>> {
+async fn runs_for_commit(repo: &str, sha: &str) -> Result<Vec<Value>> {
     let out = gh(
         repo,
-        &["run", "list", "--commit", sha, "--limit", "30", "--json", "databaseId,workflowName,displayTitle,status,conclusion,url,event,startedAt,updatedAt"],
+        &["run", "list", "--commit", sha, "--limit", "30", "--json", "databaseId,workflowName,displayTitle,status,conclusion,url,event,createdAt,startedAt,updatedAt"],
     )
     .await?;
     let v: Value = serde_json::from_str(&out).context("gh run list trả về dữ liệu không đọc được")?;
     Ok(v.as_array().into_iter().flatten().map(run_json).collect())
+}
+
+/// Pull requests whose merge made `sha`: their head commit and when they were merged. Kept
+/// once found (GitHub may need a moment after the merge to link them).
+async fn merged_pr_heads(repo: &str, sha: &str) -> Vec<(String, String)> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static KNOWN: OnceLock<Mutex<HashMap<String, Vec<(String, String)>>>> = OnceLock::new();
+    let key = format!("{repo}\u{0}{sha}");
+    let known = KNOWN.get_or_init(Default::default);
+    if let Some(hit) = known.lock().unwrap().get(&key) {
+        return hit.clone();
+    }
+    let Ok(out) = gh(repo, &["api", &format!("repos/{{owner}}/{{repo}}/commits/{sha}/pulls")]).await else { return Vec::new() };
+    let heads = merged_heads(&serde_json::from_str(&out).unwrap_or(Value::Null), sha);
+    if !heads.is_empty() {
+        known.lock().unwrap().insert(key, heads.clone());
+    }
+    heads
+}
+
+fn merged_heads(pulls: &Value, sha: &str) -> Vec<(String, String)> {
+    pulls
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["merge_commit_sha"].as_str() == Some(sha))
+        .filter_map(|p| Some((p["head"]["sha"].as_str()?.to_string(), p["merged_at"].as_str()?.to_string())))
+        .collect()
 }
 
 fn run_json(r: &Value) -> Value {
@@ -245,6 +294,7 @@ fn run_json(r: &Value) -> Value {
         "conclusion": text("conclusion"),
         "url": text("url"),
         "event": text("event"),
+        "createdAt": text("createdAt"),
         "startedAt": text("startedAt"),
         "updatedAt": text("updatedAt"),
     })
@@ -323,6 +373,18 @@ mod tests {
         assert!(r["conclusion"].is_null());
         let r = run_json(&json!({ "databaseId": 6, "workflowName": ".github/workflows/deploy.yml", "status": "completed", "conclusion": "skipped" }));
         assert_eq!(r["name"], "deploy");
+    }
+
+    #[test]
+    fn merged_heads_are_the_prs_that_made_the_commit() {
+        let pulls = json!([
+            { "number": 914, "merge_commit_sha": "5f918a9", "merged_at": "2026-11-30T03:09:42Z", "head": { "sha": "aa79f17" } },
+            // Another PR that only contains the commit, and one not merged.
+            { "number": 900, "merge_commit_sha": "0000000", "merged_at": "2026-11-29T10:00:00Z", "head": { "sha": "bbbbbbb" } },
+            { "number": 915, "merge_commit_sha": "5f918a9", "merged_at": null, "head": { "sha": "ccccccc" } }
+        ]);
+        assert_eq!(merged_heads(&pulls, "5f918a9"), vec![("aa79f17".to_string(), "2026-11-30T03:09:42Z".to_string())]);
+        assert!(merged_heads(&json!({ "message": "Not Found" }), "5f918a9").is_empty());
     }
 
     #[test]

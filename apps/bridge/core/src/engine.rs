@@ -439,7 +439,7 @@ impl Engine {
                 let mut runs = Vec::new();
                 let mut errors = Vec::new();
                 for t in p.targets.iter().take(10) {
-                    match github::runs_for_commit(&t.repo, &t.sha).await {
+                    match github::deploy_runs(t).await {
                         Ok(rs) => runs.extend(rs.into_iter().map(|mut r| {
                             r["repo"] = json!(t.label);
                             r

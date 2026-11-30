@@ -40,6 +40,16 @@ function runLook(r: DeployRun): { text: string; tone: Tone; Icon: LucideIcon } {
   return { text: r.conclusion === 'skipped' ? 'bỏ qua' : 'thành công', tone: 'ok', Icon: CircleCheck };
 }
 
+/** What started a run, in words. */
+const EVENTS: Record<string, string> = {
+  push: 'khi push',
+  pull_request: 'khi merge PR',
+  pull_request_target: 'khi merge PR',
+  workflow_run: 'sau workflow khác',
+  workflow_dispatch: 'chạy tay',
+  release: 'khi release',
+};
+
 /** "2 phút 05 giây" from a run's start to its last update. */
 function took(r: DeployRun): string | null {
   if (!r.startedAt || !r.updatedAt) return null;
@@ -53,7 +63,10 @@ export function DeploySection({ card, toasts }: { card: Card; toasts: ToastApi }
   const d = card.deploy;
   if (!d) return null;
   const s = STATE[d.state];
-  const multi = new Set(d.runs.map((r) => r.repo)).size > 1 || d.targets.length > 1;
+  const multi = new Set(d.targets.map((t) => t.label)).size > 1;
+  // Runs that did something first; a workflow whose push run was skipped while its PR-merge
+  // run deployed shows both, the skipped one dimmed.
+  const runs = [...d.runs].sort((a, b) => Number(a.conclusion === 'skipped') - Number(b.conclusion === 'skipped'));
   const refresh = async () => {
     setBusy(true);
     try {
@@ -80,18 +93,19 @@ export function DeploySection({ card, toasts }: { card: Card; toasts: ToastApi }
         {d.targets.map((t) => `${multi ? `${t.label}: ` : ''}commit ${t.sha.slice(0, 7)} trên ${t.branch}`).join(' · ')}
         {d.watching ? ' · đang theo dõi, có thông báo khi xong' : d.checkedAt ? ` · kiểm tra lúc ${clockLabel(d.checkedAt)}` : ''}
       </p>
-      {d.runs.length > 0 && (
+      {runs.length > 0 && (
         <ul className="deploy-runs">
-          {d.runs.map((r) => {
+          {runs.map((r) => {
             const look = runLook(r);
             const time = took(r);
             return (
-              <li key={`${r.repo}-${r.id}`}>
+              <li key={`${r.repo}-${r.id}`} className={r.conclusion === 'skipped' ? 'dim' : undefined}>
                 <look.Icon aria-hidden className={`run-icon ${look.tone}${look.Icon === LoaderCircle ? ' spin' : ''}`} />
                 <span className="run-name">
                   {multi && <span className="muted">{r.repo} · </span>}
                   {r.name}
                 </span>
+                {r.event && <span className="muted small">{EVENTS[r.event] ?? r.event}</span>}
                 <span className={`run-state ${look.tone}`}>{look.text}</span>
                 {time && <span className="muted small">{time}</span>}
                 {r.url && (

@@ -3237,3 +3237,6 @@ label {
   padding: 12px 14px;
   background: var(--surface);
 }
+.deploy-runs li.dim {
+  opacity: 0.6;
+}

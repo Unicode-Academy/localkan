@@ -42,6 +42,14 @@ enum Cmd {
         agent: String,
         path: std::path::PathBuf,
     },
+    /// Print the GitHub Actions runs a merge started (the merged commit's, and those its PR
+    /// started on merging), as JSON.
+    Deploy {
+        /// The repo folder.
+        repo: String,
+        /// The merged commit.
+        sha: String,
+    },
     /// Print the tokens an agent spent in a folder (a card's worktree), as JSON.
     Usage {
         /// claude, codex, grok or antigravity.
@@ -113,6 +121,11 @@ async fn main() -> anyhow::Result<()> {
             for line in localkan_bridge_core::activity::read_new(&agent, &path, &mut offsets) {
                 println!("{line}");
             }
+        }
+        Cmd::Deploy { repo, sha } => {
+            let target = localkan_bridge_core::protocol::DeployTarget { label: repo.clone(), repo, branch: String::new(), sha };
+            let runs = localkan_bridge_core::github::deploy_runs(&target).await?;
+            println!("{}", serde_json::to_string_pretty(&runs)?);
         }
         Cmd::Usage { agent, path } => {
             let u = localkan_bridge_core::usage::read(&agent, &path).await;

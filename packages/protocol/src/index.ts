@@ -709,7 +709,9 @@ export interface DeployRun {
   /** success | failure | cancelled | skipped | timed_out | action_required | neutral …, once completed. */
   conclusion: string | null;
   url: string | null;
+  /** What started it: push, pull_request (the PR's merge), workflow_run… */
   event: string | null;
+  createdAt?: string | null;
   startedAt: string | null;
   updatedAt: string | null;
 }
