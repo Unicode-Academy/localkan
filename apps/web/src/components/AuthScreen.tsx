@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { Kanban } from 'lucide-react';
 import { api } from '../api.ts';
 
-export function AuthScreen({ needsSetup, onDone }: { needsSetup: boolean; onDone: () => void }) {
+export function AuthScreen({ needsSetup, tokenRequired = false, onDone }: { needsSetup: boolean; tokenRequired?: boolean; onDone: () => void }) {
   const [email, setEmail] = useState('');
+  const [token, setToken] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -13,7 +14,7 @@ export function AuthScreen({ needsSetup, onDone }: { needsSetup: boolean; onDone
     setBusy(true);
     setError(null);
     try {
-      if (needsSetup) await api.setup(email, password);
+      if (needsSetup) await api.setup(email, password, tokenRequired ? token : undefined);
       else await api.login(email, password);
       onDone();
     } catch (err) {
@@ -51,6 +52,13 @@ export function AuthScreen({ needsSetup, onDone }: { needsSetup: boolean; onDone
             required
           />
         </label>
+        {needsSetup && tokenRequired && (
+          <label>
+            Mã thiết lập
+            <input value={token} onChange={(e) => setToken(e.target.value)} required autoComplete="off" />
+            <span className="muted small">Giá trị của biến SETUP_TOKEN khi chạy server.</span>
+          </label>
+        )}
         {error && <p className="error-text">{error}</p>}
         <button className="btn primary" disabled={busy}>
           {needsSetup ? 'Tạo tài khoản' : 'Đăng nhập'}

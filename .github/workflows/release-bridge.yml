@@ -1,0 +1,47 @@
+name: Release bridge
+
+# Push a tag like `bridge-v0.2.0` (matching `version` in apps/bridge/src-tauri/tauri.conf.json)
+# to build the macOS bridge for Apple Silicon and Intel. The builds land in a draft release:
+# check them, write the notes, then publish.
+on:
+  push:
+    tags: ['bridge-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.target }})
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/bridge
+      # Not signed or notarized yet: macOS asks before the first launch.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/bridge
+          tauriScript: pnpm tauri
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Localkan Bridge ${{ github.ref_name }}
+          releaseBody: Unsigned builds. On first launch, right-click the app and choose Open.
+          releaseDraft: true
+          args: --target ${{ matrix.target }} --bundles app,dmg

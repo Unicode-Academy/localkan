@@ -47,12 +47,14 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export interface AuthState {
   needsSetup: boolean;
+  /** The server was started with SETUP_TOKEN: creating the first account needs it. */
+  setupTokenRequired?: boolean;
   user: { id: string; email: string } | null;
 }
 
 export const api = {
   authState: () => call<AuthState>('GET', '/auth/state'),
-  setup: (email: string, password: string) => call('POST', '/auth/setup', { email, password }),
+  setup: (email: string, password: string, setupToken?: string) => call('POST', '/auth/setup', { email, password, setupToken }),
   login: (email: string, password: string) => call('POST', '/auth/login', { email, password }),
   logout: () => call('POST', '/auth/logout'),
 

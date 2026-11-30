@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go through private reporting instead (see SECURITY.md).
+        Tiếng Việt cũng được.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a card with …
+        2. …
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      multiple: true
+      options:
+        - Web UI (desktop)
+        - Web UI (phone)
+        - Server
+        - Bridge
+        - Agent integration (Claude Code, Codex, Grok, Antigravity)
+        - Git / GitHub
+        - Docs
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Server/web commit or release, bridge version, macOS version, Orca version, agent CLI and version.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Bridge log (`LOCALKAN_LOG=debug`) or browser console. Remove secrets first.
+      render: text

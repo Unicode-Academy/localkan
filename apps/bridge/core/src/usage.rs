@@ -546,8 +546,8 @@ mod tests {
     #[test]
     fn claude_folder_names() {
         assert_eq!(
-            claude_folder(Path::new("/Users/admin/orca/workspaces/savemua/lk-3bd7324d-sau-khi.x")),
-            "-Users-admin-orca-workspaces-savemua-lk-3bd7324d-sau-khi-x"
+            claude_folder(Path::new("/Users/admin/orca/workspaces/shop/lk-3bd7324d-sau-khi.x")),
+            "-Users-admin-orca-workspaces-shop-lk-3bd7324d-sau-khi-x"
         );
     }
 

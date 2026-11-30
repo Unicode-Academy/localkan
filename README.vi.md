@@ -1,8 +1,10 @@
 # Localkan
 
+[English](README.md) · **Tiếng Việt**
+
 Bảng Kanban điều phối nhiều AI coding agent. Mỗi thẻ việc chạy trong một git worktree riêng trên máy của bạn, thông qua runtime headless của [Orca](https://github.com/stablyai/orca).
 
-Kiến trúc 3 lớp theo [đề án gốc](docs/DE-AN-v1.md):
+Kiến trúc 3 lớp:
 
 ```
 Web UI (React)  ⇄  Server (Node: API + WebSocket hub, MongoDB metadata)  ⇄  Bridge (Rust/Tauri trên máy bạn)  ⇄  Orca runtime  ⇄  claude / agy / codex / grok
@@ -205,6 +207,7 @@ Localkan gửi **thông báo đẩy (Web Push)** tới điện thoại và máy 
 | Việc xong | Agent báo xong, việc chuyển sang chờ review | ✓ Xong, chờ review: Thêm thanh toán Stripe |
 | Cần bạn xử lý | Agent hỏi, cần đăng nhập, hoặc cần bạn xác nhận | ❓ Agent hỏi: Làm trang bảng giá |
 | Việc bị lỗi | Agent báo thất bại hoặc không chạy được | ⚠ Lỗi: Gửi SMS xác nhận |
+| Deploy sau merge | GitHub Actions của commit vừa merge đã chạy xong | 🚀 Deploy xong / ⚠ Deploy lỗi / ⏭ Không deploy |
 
 Bấm vào thông báo để mở đúng việc đó: trên điện thoại là màn việc, trên máy tính là khung chi tiết của thẻ. Dừng agent bằng tay không tạo thông báo.
 
@@ -214,6 +217,31 @@ Bấm vào thông báo để mở đúng việc đó: trên điện thoại là 
 - **iPhone/iPad (iOS 16.4 trở lên):** mở trang bằng Safari → nút Chia sẻ → **Thêm vào Màn hình chính**, mở Localkan từ biểu tượng đó rồi mới bật thông báo. iOS không cho trang web thường nhận thông báo.
 - **Riêng tư:** nội dung thông báo (tên việc, một đoạn tóm tắt hoặc câu hỏi ngắn) được mã hóa đầu cuối. Dịch vụ push của Google, Apple hay Mozilla chỉ chuyển tiếp, không đọc được.
 - Server tự tạo khóa VAPID lần đầu chạy và lưu trong MongoDB (collection `settings`), nên đăng ký vẫn còn sau khi khởi động lại hoặc build lại container. Muốn cố định khóa thì đặt `VAPID_PUBLIC_KEY` và `VAPID_PRIVATE_KEY`. Nên đặt `VAPID_SUBJECT` (ví dụ `mailto:ban@ten-mien.com`) để dịch vụ push có địa chỉ liên hệ.
+
+## Trao đổi với agent, yêu cầu bổ sung
+
+- **Tab Trao đổi:** thẻ đã xong mở thẳng vào tab này. Tab hiện theo thứ tự thời gian báo cáo của agent (mỗi vòng), câu hỏi của agent, câu trả lời và yêu cầu sửa của bạn, kèm ghi chú bàn giao. Không cần mở file trong `.localkan/handoffs/`.
+- **Yêu cầu bổ sung cho thẻ đã xong:** viết thêm yêu cầu (kèm ảnh nếu cần), Localkan mở lại thẻ: agent làm trong worktree mới, bắt đầu từ code của thẻ và đọc ghi chú bàn giao lần trước.
+- **Ảnh ở mọi bước:** giao việc, trả lời câu hỏi, yêu cầu sửa và yêu cầu bổ sung đều đính kèm được ảnh (dán thẳng ảnh chụp màn hình).
+- **Hỏi xong làm luôn:** thẻ hỏi (chế độ Hỏi) có ô **Làm luôn từ câu trả lời**. Ô này tạo thẻ làm việc nối tiếp; agent nhận câu hỏi và toàn bộ câu trả lời làm ngữ cảnh, bạn chỉ cần ghi muốn làm gì.
+
+## Theo dõi deploy sau merge
+
+Khi bạn hoàn tất thẻ bằng cách đưa code lên GitHub (Merge & push, Merge PR, hoặc PR được merge thẳng trên GitHub), Localkan theo dõi các **GitHub Actions** run của commit vừa merge cho tới khi chạy xong:
+
+- Trên bảng, thẻ ở cột Done có nhãn: chờ deploy, đang deploy, deploy xong, deploy lỗi, không deploy.
+- Trong thẻ có mục **GitHub Actions sau merge**: từng workflow, kết quả, thời gian chạy, link tới GitHub, và nút **Kiểm tra lại** (sau khi chạy lại workflow).
+- Workflow chạy theo `pull_request` (closed) khi merge PR cũng được tính, dù GitHub gắn nó với commit đầu nhánh của PR.
+- Thông báo đẩy khi xong: deploy xong, deploy lỗi, hoặc mọi run bị bỏ qua.
+
+Yêu cầu: `gh` đã đăng nhập trên máy chạy bridge. Deploy qua dịch vụ khác (Vercel, Netlify…, báo bằng commit status) chưa được tính.
+
+## Chi phí AI và tiết kiệm token
+
+- Mỗi thẻ và mỗi bảng hiện **chi phí ước tính** theo giá API niêm yết của từng model, đọc từ bản ghi phiên của agent trên máy bạn (Claude Code, Codex; Grok tự báo chi phí). Gói thuê bao (Claude Max, ChatGPT…) tính tiền khác, nên đây là con số nếu chạy qua API.
+- **Ngân sách:** đặt mức chi phí tối đa cho mỗi thẻ; vượt thì báo, và tùy chọn tự dừng agent.
+- **Effort** chọn được theo từng thẻ. Kế hoạch đánh mức cho từng việc (đơn giản / vừa / khó) và gợi ý model, effort hợp với mức đó.
+- **Chế độ gọn cho agent:** mở Claude Code không kèm MCP server và plugin toàn cục để giảm token nền.
 
 ## Trình duyệt dùng chung và đăng nhập từ xa
 
@@ -391,6 +419,7 @@ docker compose up -d --build
 | Biến | Thành phần | Ý nghĩa |
 | :-- | :-- | :-- |
 | `DATABASE_URL` | server | Chuỗi kết nối MongoDB (bắt buộc). |
+| `SETUP_TOKEN` | server | Nên đặt khi server ra Internet: tạo tài khoản đầu tiên phải nhập mã này, để không ai chiếm server mới cài trước bạn. |
 | `DATABASE_NAME` | server | Dùng database khác với database trong `DATABASE_URL` (tùy chọn, ví dụ để chạy thử). |
 | `PORT`, `HOST` | server | Mặc định `8787`, `127.0.0.1`. Đặt `HOST=0.0.0.0` để máy khác truy cập. |
 | `DATA_DIR` | server | Nơi lưu file ảnh đính kèm của thẻ (mặc định `apps/server/.data/attachments`). |
@@ -431,7 +460,8 @@ Lệnh này giữ nguyên ID, phiên đăng nhập và token của bridge (nên 
 - **`orca serve` mở cổng 6768 trên mọi giao diện mạng** (`0.0.0.0`). Bridge chạy nó với `--no-pairing`, nhưng nếu bạn ở mạng không tin cậy, hãy mở Orca.app trước; bridge sẽ dùng runtime của app thay vì tự chạy serve.
 - **Log lấy từ màn hình đã render**, đọc mỗi 2 giây. Dòng cuộn qua quá nhanh giữa hai lần đọc có thể bị sót; muốn xem đầy đủ thì dùng tab Terminal hoặc "Mở trong Orca".
 - **Mỗi lệnh gọi orca CLI tốn khoảng 0,3 giây** (khởi động Electron ở chế độ Node). Ổn với vài thẻ chạy song song; nhiều hơn thì nên chuyển sang gọi thẳng WebSocket RPC của Orca.
-- **Chưa làm:** bộ máy tiết kiệm token, E2EE backup, Ask→tạo thẻ, app mobile gốc (hiện là web app cài lên màn hình chính), SSO, gói cước. Server chưa có rate limit; khi đưa ra Internet, hãy đặt sau reverse proxy có HTTPS (ví dụ nginx theo file mẫu).
+- **Chưa làm:** E2EE backup, app mobile gốc (hiện là web app cài lên màn hình chính), SSO, nhiều người dùng trên một server, giao diện tiếng Anh. Server chưa có rate limit; khi đưa ra Internet, hãy đặt sau reverse proxy có HTTPS (ví dụ nginx theo file mẫu) và đặt `SETUP_TOKEN`.
+- **Bridge chỉ có bản macOS.** Bản Windows đang được port.
 - **Lần đầu chạy `orca serve`, Orca tự cài lệnh `orca` vào `/usr/local/bin`** (đây là hành vi của Orca).
 
 ## Kiểm thử
@@ -443,4 +473,9 @@ pnpm -r typecheck
 ```bash
 cd apps/bridge && cargo test -p localkan-bridge-core
 ```
-# localkan
+
+## Đóng góp và giấy phép
+
+Xem [CONTRIBUTING.md](CONTRIBUTING.md) để bắt đầu và [SECURITY.md](SECURITY.md) để báo lỗ hổng bảo mật.
+
+Localkan phát hành theo giấy phép [GNU AGPL-3.0](LICENSE). Bạn được dùng, sửa và tự host thoải mái; nếu sửa rồi cho người khác dùng qua mạng (ví dụ chạy thành dịch vụ), bạn phải công bố mã nguồn phần đã sửa theo cùng giấy phép.

@@ -56,7 +56,13 @@ export function deviceForToken(store: Store, token: string | undefined): Promise
   return token ? store.deviceForTokenHash(sha256(token)) : Promise.resolve(null);
 }
 
-export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean; dataDir: string; push: Push }) {
+export function createApi(
+  store: Store,
+  hub: Hub,
+  /** `setupToken`: when set, creating the first account needs it (a fresh server reachable from
+   *  the Internet could otherwise be claimed by whoever opens it first). */
+  opts: { secureCookies: boolean; dataDir: string; push: Push; setupToken?: string | null },
+) {
   const api = new Hono<Env>();
   // Card images live on disk under DATA_DIR: <dataDir>/attachments/<cardId>/<attachmentId>.
   const attachmentDir = (cardId: string) => join(opts.dataDir, 'attachments', cardId);
@@ -112,12 +118,18 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
     const users = await store.countUsers();
     const userId = await sessionUserId(store, getCookie(c, SESSION_COOKIE));
     const user = userId ? await store.findUser(userId) : null;
-    return c.json({ needsSetup: users === 0, user: user ? { id: user._id, email: user.email } : null });
+    return c.json({
+      needsSetup: users === 0,
+      setupTokenRequired: users === 0 && !!opts.setupToken,
+      user: user ? { id: user._id, email: user.email } : null,
+    });
   });
 
   api.post('/auth/setup', async (c) => {
-    const { email, password } = await body<{ email?: string; password?: string }>(c);
+    const { email, password, setupToken } = await body<{ email?: string; password?: string; setupToken?: string }>(c);
     if ((await store.countUsers()) > 0) throw new HttpError(403, 'Tài khoản đầu tiên đã được tạo. Hãy đăng nhập.');
+    if (opts.setupToken && sha256(String(setupToken ?? '').trim()) !== sha256(opts.setupToken))
+      throw new HttpError(403, 'Mã thiết lập không đúng (biến SETUP_TOKEN của server).');
     if (!email?.includes('@') || !password || password.length < 8)
       throw new HttpError(400, 'Cần email hợp lệ và mật khẩu ít nhất 8 ký tự.');
     const id = randomUUID();

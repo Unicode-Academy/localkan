@@ -1,6 +1,6 @@
 // Localkan cloud layer: REST API + WebSocket hub for browsers and local bridges.
 //
-//   DATABASE_URL  MongoDB connection string (required), e.g. mongodb+srv://user:pass@host/db
+//   DATABASE_URL  MongoDB connection string (required), e.g. mongodb+srv://USER:PASSWORD@host/db
 //   DATABASE_NAME override the database named in DATABASE_URL (optional)
 //   PORT          HTTP port (default 8787)
 //   HOST          bind address (default 127.0.0.1; set 0.0.0.0 to expose)
@@ -51,7 +51,7 @@ const hub = new Hub(store, {
 setInterval(() => void hub.deployTick(), DEPLOY_POLL_MS);
 
 const app = new Hono();
-app.route('/api', createApi(store, hub, { secureCookies: process.env.SECURE_COOKIES === '1', dataDir: DATA_DIR, push }));
+app.route('/api', createApi(store, hub, { secureCookies: process.env.SECURE_COOKIES === '1', dataDir: DATA_DIR, push, setupToken: process.env.SETUP_TOKEN?.trim() || null }));
 app.get('/healthz', (c) => c.json({ ok: true }));
 
 if (existsSync(WEB_DIST)) {

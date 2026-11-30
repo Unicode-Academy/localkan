@@ -2,6 +2,7 @@
   "name": "@localkan/bridge",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

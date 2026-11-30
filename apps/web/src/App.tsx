@@ -57,7 +57,7 @@ export function App() {
   useEffect(refreshAuth, [refreshAuth]);
 
   if (!auth) return <div className="splash">Đang tải…</div>;
-  if (!auth.user) return <AuthScreen needsSetup={auth.needsSetup} onDone={refreshAuth} />;
+  if (!auth.user) return <AuthScreen needsSetup={auth.needsSetup} tokenRequired={auth.setupTokenRequired} onDone={refreshAuth} />;
   return <Workspace email={auth.user.email} onLogout={() => api.logout().finally(refreshAuth)} />;
 }
 
