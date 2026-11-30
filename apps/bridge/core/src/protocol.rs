@@ -102,6 +102,10 @@ pub struct CardStatePatch {
     /// Tokens the card's agent used so far, per model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<crate::usage::CardUsage>,
+    /// The card's work reached a GitHub branch (its PR was merged on GitHub): the commits whose
+    /// GitHub Actions runs show the deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deploy: Option<Vec<DeployTarget>>,
 }
 
 impl CardStatePatch {
@@ -131,7 +135,28 @@ impl CardStatePatch {
         take!(pr_url);
         take!(repos);
         take!(usage);
+        take!(deploy);
     }
+}
+
+/// A commit a finished card put on a GitHub branch (merged and pushed, or its PR merged). Its
+/// GitHub Actions runs (CI, auto deploy) are what the board follows after the merge.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployTarget {
+    /// Repo folder on this machine (where `gh` runs).
+    pub repo: String,
+    /// Short name shown with each run (the repo folder's name).
+    pub label: String,
+    pub branch: String,
+    pub sha: String,
+}
+
+/// `deploy.runs`: the GitHub Actions runs of these commits.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeployRuns {
+    pub targets: Vec<DeployTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -338,6 +363,12 @@ pub struct ParentRef {
     pub title: String,
     #[serde(default)]
     pub branch: Option<String>,
+    /// A question card: what was asked, and the answer it got (its `answer.md`), which the
+    /// new card acts on.
+    #[serde(default)]
+    pub question: Option<String>,
+    #[serde(default)]
+    pub answer: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

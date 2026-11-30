@@ -3162,3 +3162,78 @@ label {
 .panel-body .reopen {
   margin: 14px 0 0;
 }
+
+/* GitHub Actions (CI, auto deploy) after a merge */
+.deploy {
+  margin: 0 18px 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.deploy-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.deploy-head > svg {
+  width: 16px;
+  height: 16px;
+}
+.deploy-head .btn {
+  margin-left: auto;
+}
+.deploy p {
+  margin: 0;
+}
+.deploy-runs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.deploy-runs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+}
+.deploy-runs .run-name {
+  font-weight: 500;
+  min-width: 0;
+}
+.deploy-runs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.deploy-runs svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.run-icon.ok,
+.run-state.ok {
+  color: var(--ok);
+}
+.run-icon.danger,
+.run-state.danger {
+  color: var(--danger);
+}
+.run-icon.info,
+.run-state.info {
+  color: var(--accent);
+}
+.m-detail .deploy {
+  margin: 0;
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: var(--surface);
+}

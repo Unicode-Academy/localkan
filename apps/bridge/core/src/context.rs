@@ -34,6 +34,8 @@ pub const AGENT_OUTPUT_FILES: [&str; 2] = [".localkan/plan.json", ".localkan/ans
 
 const MEMORY_MAX_CHARS: usize = 12_000;
 const PARENT_MAX_CHARS: usize = 6_000;
+/// A question card's answer is what the new card acts on: keep much more of it.
+const ANSWER_MAX_CHARS: usize = 24_000;
 const RECENT_NOTES: usize = 8;
 const RECENT_NOTE_MAX_CHARS: usize = 1_200;
 
@@ -258,6 +260,16 @@ pub fn compose_context(repo: &str, card_id: &str, parent: Option<&ParentRef>) ->
 
     if let Some(p) = parent {
         out.push_str(&format!("## This task continues the earlier task \"{}\"\n\n", one_line(&p.title)));
+        let answer = p.answer.as_deref().map(str::trim).filter(|a| !a.is_empty());
+        if p.question.is_some() || answer.is_some() {
+            out.push_str("That task was a question to an agent, which answered it without changing code. Act on its answer as the task above says.\n\n");
+            if let Some(q) = p.question.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+                out.push_str(&format!("### The question\n\n{}\n\n", clip(q, PARENT_MAX_CHARS)));
+            }
+            if let Some(a) = answer {
+                out.push_str(&format!("### The answer\n\n{}\n\n", clip(a, ANSWER_MAX_CHARS)));
+            }
+        }
         match read_handoff(repo, &p.card_id) {
             Some(note) => {
                 out.push_str(&format!("Status: {}.", status_label(&note.status)));
@@ -268,6 +280,7 @@ pub fn compose_context(repo: &str, card_id: &str, parent: Option<&ParentRef>) ->
                 out.push_str(&clip(&note.content, PARENT_MAX_CHARS));
                 out.push_str("\n\n");
             }
+            None if answer.is_some() => {}
             None => out.push_str("No handoff note was recorded for it; read its changes in the code.\n\n"),
         }
     }
@@ -328,13 +341,35 @@ mod tests {
         for n in [mk("a", "merged", "1"), mk("b", "discarded", "2"), mk("c", "committed", "3")] {
             std::fs::write(dir.join(format!(".localkan/handoffs/{}.md", n.card_id)), render(&n)).unwrap();
         }
-        let parent = ParentRef { card_id: "c".into(), title: "Task c".into(), branch: Some("lk-c".into()) };
+        let parent = ParentRef { card_id: "c".into(), title: "Task c".into(), branch: Some("lk-c".into()), question: None, answer: None };
         let ctx = compose_context(&repo, "new", Some(&parent));
         assert!(ctx.contains("Use pnpm."));
         assert!(ctx.contains("continues the earlier task \"Task c\""));
         assert!(ctx.contains("did a"));
         assert!(!ctx.contains("did b"), "discarded notes are left out");
         assert_eq!(ctx.matches("did c").count(), 1, "parent is not repeated in recent notes");
+        assert!(!ctx.contains("### The answer"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn context_brings_a_question_and_its_answer() {
+        let dir = std::env::temp_dir().join(format!("lk-ctx-ask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let repo = dir.to_string_lossy().to_string();
+        std::fs::create_dir_all(&dir).unwrap();
+        let parent = ParentRef {
+            card_id: "q".into(),
+            title: "Hỏi cách lưu giỏ hàng".into(),
+            branch: None,
+            question: Some("Nên lưu giỏ hàng ở đâu?".into()),
+            answer: Some("# Trả lời\n\nDùng localStorage, phương án 2.".into()),
+        };
+        let ctx = compose_context(&repo, "new", Some(&parent));
+        assert!(ctx.contains("continues the earlier task \"Hỏi cách lưu giỏ hàng\""));
+        assert!(ctx.contains("### The question\n\nNên lưu giỏ hàng ở đâu?"));
+        assert!(ctx.contains("### The answer\n\n# Trả lời\n\nDùng localStorage, phương án 2."));
+        assert!(!ctx.contains("No handoff note"), "the answer stands in for a missing note");
         std::fs::remove_dir_all(dir).ok();
     }
 

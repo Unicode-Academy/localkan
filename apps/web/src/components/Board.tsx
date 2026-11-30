@@ -17,6 +17,7 @@ import { clockLabel } from '../text.ts';
 import { NewCardDialog } from './NewCardDialog.tsx';
 import { RunBadge } from './RunBadge.tsx';
 import { CostTag } from './UsageView.tsx';
+import { DeployBadge } from './DeployView.tsx';
 import type { ToastApi } from './Toasts.tsx';
 import { CiLabel, ciSummary } from './PrPanel.tsx';
 
@@ -247,6 +248,7 @@ function CardTile({
           </span>
         )}
         <CostTag card={card} />
+        <DeployBadge deploy={card.deploy} />
         <div className="spacer" />
         <RunBadge state={card.runState} />
       </div>

@@ -5,9 +5,9 @@
 
 use crate::git;
 use crate::paths::command;
-use crate::protocol::{PrChecks, PrInfo, RepoInfo};
+use crate::protocol::{DeployTarget, PrChecks, PrInfo, RepoInfo};
 use anyhow::{anyhow, bail, Context, Result};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const NET: Duration = Duration::from_secs(90);
@@ -207,6 +207,49 @@ pub fn parse_pr(v: &Value) -> PrInfo {
     }
 }
 
+/// What a merge or push just put on `origin/<branch>` of a GitHub repo, to follow its GitHub
+/// Actions runs (CI, auto deploy). None for other remotes, or when origin cannot be read.
+pub async fn deploy_target(repo: &str, branch: &str) -> Option<DeployTarget> {
+    let url = git::run(repo, &["remote", "get-url", "origin"]).await.ok()?;
+    if !url.contains("github.com") {
+        return None;
+    }
+    let _ = fetch(repo, branch).await;
+    let sha = git::run(repo, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{branch}")]).await.ok()?.trim().to_string();
+    let label = std::path::Path::new(repo).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| repo.to_string());
+    (sha.len() >= 7).then(|| DeployTarget { repo: repo.to_string(), label, branch: branch.to_string(), sha })
+}
+
+/// The GitHub Actions runs of one commit (newest first), in the shape the board shows.
+pub async fn runs_for_commit(repo: &str, sha: &str) -> Result<Vec<Value>> {
+    let out = gh(
+        repo,
+        &["run", "list", "--commit", sha, "--limit", "30", "--json", "databaseId,workflowName,displayTitle,status,conclusion,url,event,startedAt,updatedAt"],
+    )
+    .await?;
+    let v: Value = serde_json::from_str(&out).context("gh run list trả về dữ liệu không đọc được")?;
+    Ok(v.as_array().into_iter().flatten().map(run_json).collect())
+}
+
+fn run_json(r: &Value) -> Value {
+    let text = |k: &str| r[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    // A workflow without a `name:` is called by its file: ".github/workflows/deploy.yml" → "deploy".
+    let name = text("workflowName").map(|n| match n.strip_prefix(".github/workflows/") {
+        Some(file) => file.trim_end_matches(".yml").trim_end_matches(".yaml").to_string(),
+        None => n,
+    });
+    json!({
+        "id": r["databaseId"].as_u64().unwrap_or(0),
+        "name": name.or_else(|| text("displayTitle")).unwrap_or_else(|| "workflow".into()),
+        "status": text("status").unwrap_or_else(|| "queued".into()),
+        "conclusion": text("conclusion"),
+        "url": text("url"),
+        "event": text("event"),
+        "startedAt": text("startedAt"),
+        "updatedAt": text("updatedAt"),
+    })
+}
+
 /// Fold GitHub check runs and commit statuses into pass / fail / pending counts.
 pub fn parse_checks(rollup: &Value) -> PrChecks {
     let mut c = PrChecks::default();
@@ -263,6 +306,24 @@ fn strip_credentials(url: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn run_json_reads_gh_run_list() {
+        let r = run_json(&json!({
+            "databaseId": 123, "workflowName": "Deploy", "displayTitle": "Merge lk-1: x", "status": "completed",
+            "conclusion": "failure", "url": "https://github.com/o/r/actions/runs/123", "event": "push",
+            "startedAt": "2026-11-30T10:00:00Z", "updatedAt": "2026-11-30T10:03:00Z"
+        }));
+        assert_eq!(r["id"], 123);
+        assert_eq!(r["name"], "Deploy");
+        assert_eq!(r["conclusion"], "failure");
+        // Still running: no conclusion yet (gh gives ""); no workflow name: the run title.
+        let r = run_json(&json!({ "databaseId": 5, "workflowName": "", "displayTitle": "CI", "status": "in_progress", "conclusion": "" }));
+        assert_eq!(r["name"], "CI");
+        assert!(r["conclusion"].is_null());
+        let r = run_json(&json!({ "databaseId": 6, "workflowName": ".github/workflows/deploy.yml", "status": "completed", "conclusion": "skipped" }));
+        assert_eq!(r["name"], "deploy");
+    }
 
     #[test]
     fn checks() {

@@ -434,6 +434,21 @@ impl Engine {
                 }
                 Ok(json!({ "usage": out }))
             }
+            "deploy.runs" => {
+                let p: DeployRuns = serde_json::from_value(params).map_err(bad_params)?;
+                let mut runs = Vec::new();
+                let mut errors = Vec::new();
+                for t in p.targets.iter().take(10) {
+                    match github::runs_for_commit(&t.repo, &t.sha).await {
+                        Ok(rs) => runs.extend(rs.into_iter().map(|mut r| {
+                            r["repo"] = json!(t.label);
+                            r
+                        })),
+                        Err(e) => errors.push(format!("{}: {e:#}", t.label)),
+                    }
+                }
+                Ok(json!({ "runs": runs, "errors": errors }))
+            }
             other => return Err(BridgeError::new("unknown_method", format!("Bridge không hỗ trợ {other}"))),
         };
         res.map_err(|e| {
@@ -1935,6 +1950,11 @@ impl Engine {
             github::delete_remote_branch(&project.repo_path, &branch).await;
             base_note = self.update_local_base(&project.repo_path, &target).await;
         }
+        // The work is on GitHub's branch now: its Actions runs (CI, auto deploy) can be followed.
+        let mut deploy = Vec::new();
+        if pushed || merged_pr.is_some() {
+            deploy.extend(github::deploy_target(&project.repo_path, &target).await);
+        }
         self.update_card(&card.card_id, |c| {
             c.active = false;
             c.running = false;
@@ -1986,7 +2006,7 @@ impl Engine {
         }
         self.sys(&card.card_id, summary.clone()).await;
         let usage = crate::usage::read(&card.agent, Path::new(&wt)).await;
-        Ok(json!({ "prUrl": pr_url, "message": summary, "usage": usage }))
+        Ok(json!({ "prUrl": pr_url, "message": summary, "usage": usage, "deploy": deploy }))
     }
 
     // -- GitHub pull requests (flow "pr") --------------------------------------
@@ -2175,6 +2195,7 @@ impl Engine {
         patch.pr = Some(None);
         patch.pr_url = Some(Some(pr.url));
         patch.summary = Some(Some(summary));
+        patch.deploy = Some(github::deploy_target(&project.repo_path, &target).await.into_iter().collect());
         self.emit(patch).await;
         Ok(())
     }

@@ -91,6 +91,7 @@ export const api = {
   projectRepo: (id: string) => call<RepoInfo & { children?: { name: string; info: RepoInfo }[] }>('GET', `/projects/${id}/repo`),
   saveGit: (id: string, git: GitSettings & { repos?: Record<string, GitSettings> }) => call<Project>('PUT', `/projects/${id}/git`, git),
   prRefresh: (cardId: string) => call<{ pr: PrInfo | null }>('POST', `/cards/${cardId}/pr/refresh`),
+  refreshDeploy: (cardId: string) => call<Card>('POST', `/cards/${cardId}/deploy/refresh`),
   prSync: (cardId: string) => call<{ ok: boolean; conflict: boolean; message: string }>('POST', `/cards/${cardId}/pr/sync`),
   pushConfig: () => call<{ publicKey: string; devices: number }>('GET', '/push/config'),
   pushSubscribe: (subscription: PushSubscriptionJSON, prefs: Partial<NotifyPrefs> | undefined, label: string) =>

@@ -555,6 +555,7 @@ impl Engine {
         // Clean up: worktrees (task folder too), and branches that are merged or dropped.
         self.release(&card).await;
         let mut notes = Vec::new();
+        let mut deploy = Vec::new();
         for ch in &children {
             if Path::new(&ch.worktree).exists() {
                 let _ = git::raw(&ch.repo_path, &["worktree", "remove", "--force", &ch.worktree]).await;
@@ -570,6 +571,13 @@ impl Engine {
                 let n = self.update_local_base(&ch.repo_path, &ch.merge_target).await;
                 if !n.is_empty() {
                     notes.push(format!("{}: {n}", ch.name));
+                }
+            }
+            // Its work is on GitHub's branch now: follow its Actions runs (CI, auto deploy).
+            if action == "ship" && matches!(ch.shipped.as_deref(), Some("merged" | "pushed")) {
+                if let Some(mut t) = github::deploy_target(&ch.repo_path, &ch.merge_target).await {
+                    t.label = ch.name.clone();
+                    deploy.push(t);
                 }
             }
         }
@@ -612,7 +620,7 @@ impl Engine {
             Some(wt) => Some(crate::usage::read(&card.agent, Path::new(wt)).await),
             None => None,
         };
-        Ok(json!({ "prUrl": pr_url, "message": summary, "repos": card_repos(&children), "usage": usage }))
+        Ok(json!({ "prUrl": pr_url, "message": summary, "repos": card_repos(&children), "usage": usage, "deploy": deploy }))
     }
 
     /// Ship one repo its own way. Repos without changes are skipped.

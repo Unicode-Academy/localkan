@@ -24,6 +24,8 @@ import { agentText, readLastModel } from '../models.ts';
 import { addedText, clockLabel, formatReport, listChoices, splitOptions } from '../text.ts';
 import { Markdown } from './Markdown.tsx';
 import { ExchangeView, Outcome } from './ExchangeView.tsx';
+import { ActOnAnswer } from './ActOnAnswer.tsx';
+import { DeploySection } from './DeployView.tsx';
 import { PlanView } from './PlanView.tsx';
 import { EffortSelect, ModelSelect } from './ModelSelect.tsx';
 import { Dialog } from './Dialog.tsx';
@@ -145,6 +147,7 @@ export function CardPanel({
           </div>
         )}
 
+        <DeploySection card={card} toasts={toasts} />
         <UsageSection card={card} project={project} />
 
         {card.waiting && <WaitingBox card={card} cards={cards} project={project} toasts={toasts} busy={busy} run={run} />}
@@ -219,6 +222,7 @@ export function CardPanel({
           {tab === 'chat' && (
             <>
               <ExchangeView card={card} project={project} log={log} />
+              {card.status === 'done' && card.mode === 'ask' && <ActOnAnswer card={card} toasts={toasts} />}
               {/* A follow-up request goes under the exchange, like the next message. */}
               {card.status === 'done' && <ReopenBox card={card} toasts={toasts} />}
             </>
@@ -707,6 +711,7 @@ function ReviewTab({
           <Markdown text={answer} />
         </section>
       )}
+      {answer && card.status === 'review' && <ActOnAnswer card={card} toasts={toasts} />}
       {multi && <ReposPanel card={card} toasts={toasts} />}
       {prFlow && card.status !== 'done' && <PrPanel card={card} project={project} toasts={toasts} />}
       <div className="row">

@@ -115,7 +115,7 @@ function finish(spec, taskId, dispatchId, from, answer) {
   }
   if (spec.includes('.localkan/handoff.md')) {
     mkdirSync(join(process.cwd(), '.localkan'), { recursive: true });
-    const saw = [/Project memory/.test(spec) && 'project memory', /continues the earlier task/.test(spec) && 'parent handoff', /Recent work/.test(spec) && 'recent notes']
+    const saw = [/Project memory/.test(spec) && 'project memory', /continues the earlier task/.test(spec) && 'parent handoff', /Recent work/.test(spec) && 'recent notes', /### The answer/.test(spec) && 'question answer']
       .filter(Boolean)
       .join(', ');
     writeFileSync(

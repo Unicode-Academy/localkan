@@ -18,6 +18,8 @@ import { PlanView } from '../components/PlanView.tsx';
 import { UsageSection } from '../components/UsageView.tsx';
 import { ReopenBox } from '../components/ReopenBox.tsx';
 import { ExchangeView, Outcome } from '../components/ExchangeView.tsx';
+import { ActOnAnswer } from '../components/ActOnAnswer.tsx';
+import { DeploySection } from '../components/DeployView.tsx';
 import { DraftImages, useImageDraft, type ImageDraft } from '../components/DraftImages.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { FinishBox, LogTab, WaitingBox, type Run } from '../components/CardPanel.tsx';
@@ -180,6 +182,8 @@ export function CardScreen({
           </section>
         )}
 
+        {card.status === 'done' && <DeploySection card={card} toasts={toasts} />}
+
         {card.status === 'done' && card.mode === 'plan' && (
           <section className="m-section">
             <div className="m-section-head">Kế hoạch</div>
@@ -192,6 +196,7 @@ export function CardScreen({
             <ExchangeView card={card} project={project} log={log} />
           </section>
         )}
+        {card.status === 'done' && card.mode === 'ask' && <ActOnAnswer card={card} toasts={toasts} />}
 
         <UsageSection card={card} project={project} />
         {card.status === 'done' && <ReopenBox card={card} toasts={toasts} />}
@@ -292,6 +297,7 @@ function Review({
           <Markdown text={answer} className="m-answer" />
         </section>
       )}
+      {isAsk && answer && card.status === 'review' && <ActOnAnswer card={card} toasts={toasts} />}
 
       {!isPlan && (
         <section className="m-section">

@@ -29,6 +29,7 @@ import {
 } from '@localkan/protocol';
 import { hashPassword, newPairingCode, newToken, normalizePairingCode, sha256, verifyPassword } from './auth.ts';
 import { BridgeRequestError, type Hub } from './hub.ts';
+import { newDeploy } from './deploy.ts';
 import { type Push, PushError } from './push.ts';
 import { type CardPatch, type Store, toDevice } from './store.ts';
 
@@ -462,10 +463,15 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
     return card.attachments.filter((a) => wanted.has(a.id)).map(({ id, name, mime }) => ({ id, name, mime }));
   };
 
-  const parentRef = async (card: Card) => {
+  const parentRef = async (card: Card, deviceId: string) => {
     if (!card.parentCardId) return null;
     const r = await store.cardBrief(card.parentCardId);
-    return r ? { cardId: r._id, title: r.title, branch: r.branch ?? null } : null;
+    if (!r) return null;
+    if (r.mode !== 'ask') return { cardId: r._id, title: r.title, branch: r.branch ?? null };
+    // A question card: the new card acts on its answer. It changed no code, so the new card
+    // starts from the base branch; the answer is kept on it once done, or still in its worktree.
+    const answer = r.answerText ?? (r.status !== 'done' && r.branch ? await readAgentFile(deviceId, r._id, ANSWER_FILE) : null);
+    return { cardId: r._id, title: r.title, branch: null, question: r.prompt?.trim() || r.title, answer };
   };
 
   const parseAgent = (agent: unknown): AgentId => {
@@ -705,7 +711,7 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
         lean: project.leanAgents,
         mode: card.mode,
         attachments: card.attachments.map(({ id, name, mime }) => ({ id, name, mime })),
-        parent: await parentRef(card),
+        parent: await parentRef(card, deviceId),
         git: project.git,
         repoGit: project.repoGit,
       });
@@ -740,6 +746,7 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
         waiting: null,
         pr: null,
         outcome: null,
+        deploy: null,
         reopens,
         usageBase: card.usage,
       }),
@@ -793,7 +800,7 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
         lean: project.leanAgents,
         mode: card.mode,
         attachments: card.attachments.map(({ id, name, mime }) => ({ id, name, mime })),
-        parent: await parentRef(card),
+        parent: await parentRef(card, deviceId),
         git: project.git,
         repoGit: project.repoGit,
       });
@@ -912,6 +919,8 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
       // The agent's report stays; what finishing did goes beside it.
       summary: card.summary ?? res.message,
       outcome: res.message,
+      // The merge reached GitHub: follow its Actions runs (CI, auto deploy).
+      deploy: res.deploy?.length ? newDeploy(res.deploy) : null,
       error: null,
       preview: null,
       pr: null,
@@ -924,6 +933,13 @@ export function createApi(store: Store, hub: Hub, opts: { secureCookies: boolean
   api.post('/cards/:id/pr/refresh', async (c) => {
     const { card, deviceId } = await ownCard(c, c.req.param('id'));
     return c.json(await hub.request(deviceId, 'card.pr.refresh', { cardId: card.id }, 60_000));
+  });
+
+  api.post('/cards/:id/deploy/refresh', async (c) => {
+    const { card, deviceId } = await ownCard(c, c.req.param('id'));
+    if (!card.deploy) throw new HttpError(409, 'Thẻ này không có lần merge nào để theo dõi.');
+    if (!hub.isOnline(deviceId)) throw new HttpError(409, 'Máy chạy bridge đang offline, chưa đọc được GitHub.');
+    return c.json(await hub.refreshDeploy(card));
   });
 
   api.post('/cards/:id/pr/sync', async (c) => {

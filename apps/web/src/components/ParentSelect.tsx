@@ -27,7 +27,9 @@ export function ParentSelect({
         ))}
       </select>
       <span className="muted small hint">
-        Thẻ mới nhận đầy đủ ghi chú bàn giao của thẻ này. Nếu nhánh của nó chưa merge, worktree mới sẽ bắt đầu từ nhánh đó.
+        {cards.find((c) => c.id === value)?.mode === 'ask'
+          ? 'Thẻ hỏi: thẻ mới nhận câu hỏi và toàn bộ câu trả lời của nó làm ngữ cảnh, và bắt đầu từ nhánh gốc.'
+          : 'Thẻ mới nhận đầy đủ ghi chú bàn giao của thẻ này. Nếu nhánh của nó chưa merge, worktree mới sẽ bắt đầu từ nhánh đó.'}
       </span>
     </label>
   );

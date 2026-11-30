@@ -15,6 +15,7 @@ import webpush from 'web-push';
 import {
   AGENT_LABELS,
   formatUsd,
+  runFailed,
   summarizeUsage,
   DEFAULT_NOTIFY_PREFS,
   type Card,
@@ -173,7 +174,17 @@ export class Push {
 }
 
 /** What happened to a card, from a bridge update. */
-export type CardEventName = 'agent_done' | 'agent_failed' | 'input' | 'ci_failed' | 'ci_passed' | 'pr_merged' | 'over_budget';
+export type CardEventName =
+  | 'agent_done'
+  | 'agent_failed'
+  | 'input'
+  | 'ci_failed'
+  | 'ci_passed'
+  | 'pr_merged'
+  | 'over_budget'
+  | 'deploy_ok'
+  | 'deploy_failed'
+  | 'deploy_skipped';
 
 const EVENT_KIND: Record<CardEventName, NotifyKind> = {
   agent_done: 'done',
@@ -183,6 +194,9 @@ const EVENT_KIND: Record<CardEventName, NotifyKind> = {
   ci_passed: 'done',
   pr_merged: 'done',
   over_budget: 'failed',
+  deploy_ok: 'done',
+  deploy_failed: 'failed',
+  deploy_skipped: 'done',
 };
 
 export function eventKind(e: CardEventName): NotifyKind {
@@ -243,6 +257,18 @@ export function cardPayload(event: CardEventName, card: Card, projectName: strin
       title: `💸 Vượt ngân sách: ${card.title}`,
       body: clip(`${where} — chi phí ước tính ${formatUsd(usd)}${budgetUsd ? ` / ngân sách ${formatUsd(budgetUsd)}` : ''}${stopped ? '. Đã dừng agent.' : '.'}`),
     };
+  }
+  if (event === 'deploy_ok' || event === 'deploy_failed' || event === 'deploy_skipped') {
+    const runs = card.deploy?.runs ?? [];
+    const names = runs.map((r) => r.name).join(', ');
+    const failed = runs.filter(runFailed).map((r) => r.name);
+    const head = { deploy_ok: '🚀 Deploy xong', deploy_failed: '⚠ Deploy lỗi', deploy_skipped: '⏭ Không deploy' }[event];
+    const body = {
+      deploy_ok: `${names} đã chạy xong trên GitHub.`,
+      deploy_failed: `lỗi ở ${failed.join(', ') || 'GitHub Actions'}.`,
+      deploy_skipped: `${names} bị bỏ qua (điều kiện của workflow không khớp).`,
+    }[event];
+    return { ...base, tag: `deploy-${card.id}`, title: `${head}: ${card.title}`, body: clip(`${projectName} — ${body}`) };
   }
   if (event === 'pr_merged') {
     return { ...base, title: `⑂ Đã merge PR: ${card.title}`, body: clip(card.summary ? `${projectName} — ${card.summary}` : projectName) };

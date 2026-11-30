@@ -12,6 +12,7 @@ import type {
   BudgetSettings,
   CardMode,
   CardUsage,
+  CardDeploy,
   Effort,
   CardStatus,
   Device,
@@ -107,6 +108,7 @@ interface CardDoc {
   overBudgetLimit?: number | null;
   reopens?: number;
   outcome?: string | null;
+  deploy?: CardDeploy | null;
   /** Usage of the rounds before the card was last reopened; new measurements add to it. */
   usageBase?: CardUsage | null;
   pr?: PrInfo | null;
@@ -197,6 +199,7 @@ export function toCard(c: CardDoc): Card {
     overBudgetAt: c.overBudgetAt ?? null,
     reopens: c.reopens ?? 0,
     outcome: c.outcome ?? null,
+    deploy: c.deploy ?? null,
     pr: c.pr ?? null,
     repos: c.repos ?? [],
     attachments: c.attachments ?? [],
@@ -520,8 +523,13 @@ export class Store {
   }
 
   /** Minimal facts about a card (used for parent references). */
+  /** Cards whose merged commit's GitHub Actions runs are still being followed. */
+  async watchedDeploys(): Promise<Card[]> {
+    return (await this.cards.find({ 'deploy.watching': true }).limit(200).toArray()).map(toCard);
+  }
+
   cardBrief(id: string) {
-    return this.cards.findOne({ _id: id }, { projection: { projectId: 1, title: 1, branch: 1 } });
+    return this.cards.findOne({ _id: id }, { projection: { projectId: 1, title: 1, branch: 1, mode: 1, prompt: 1, status: 1, answerText: 1 } });
   }
 
   // attachments (embedded in their card) -------------------------------------------

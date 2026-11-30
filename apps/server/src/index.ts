@@ -17,6 +17,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { WebSocketServer } from 'ws';
 import { createApi, deviceForToken, SESSION_COOKIE, sessionUserId } from './api.ts';
+import { DEPLOY_POLL_MS } from './deploy.ts';
 import { Hub } from './hub.ts';
 import { cardPayload, eventKind, Push } from './push.ts';
 import { Store } from './store.ts';
@@ -45,6 +46,9 @@ const hub = new Hub(store, {
       .catch((err: Error) => console.error('notify:', err.message));
   },
 });
+
+// Follow GitHub Actions (CI, auto deploy) of merged cards until their runs finish.
+setInterval(() => void hub.deployTick(), DEPLOY_POLL_MS);
 
 const app = new Hono();
 app.route('/api', createApi(store, hub, { secureCookies: process.env.SECURE_COOKIES === '1', dataDir: DATA_DIR, push }));

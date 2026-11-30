@@ -13,10 +13,16 @@ import type {
   CardStatePatch,
   ServerToWeb,
   Card,
+  DeployRun,
+  DeployState,
 } from '@localkan/protocol';
 import { mergeUsage, summarizeUsage } from '@localkan/protocol';
+import { newDeploy, nextDeploy } from './deploy.ts';
 import { cardEvent, type CardEventName } from './push.ts';
 import { type Store, toDevice } from './store.ts';
+
+/** What to tell when following a merge's GitHub Actions ends. */
+const DEPLOY_EVENT: Partial<Record<DeployState, CardEventName>> = { success: 'deploy_ok', failure: 'deploy_failed', skipped: 'deploy_skipped' };
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -187,10 +193,11 @@ export class Hub {
     if (!owned || owned.deviceId !== conn.deviceId) return;
     // Finished cards are final: a bridge re-syncing old state must not reopen them.
     if (owned.card.status === 'done') return;
-    const { cardId, ...rest } = patch;
+    const { cardId, deploy, ...rest } = patch;
     // A reopened card's new round adds to what its earlier rounds spent.
     if (rest.usage) rest.usage = mergeUsage(await this.store.usageBase(cardId), rest.usage);
-    const card = await this.store.updateCard(cardId, rest);
+    // Its PR was merged on GitHub: follow the merged commit's Actions runs (CI, auto deploy).
+    const card = await this.store.updateCard(cardId, { ...rest, ...(deploy?.length ? { deploy: newDeploy(deploy) } : {}) });
     if (card) this.sendToUser(owned.userId, { type: 'card.updated', card });
     if (card && rest.usage) await this.checkBudget(conn.deviceId, owned.userId, card).catch((err) => console.error('budget:', err));
     // Notifications: done, needs you, failed (only on the transition, not on re-syncs).
@@ -231,6 +238,55 @@ export class Hub {
     this.sendToUser(userId, { type: 'card.updated', card: updated });
     // The bridge's "stopped" state may still be on its way; the message says it either way.
     this.onCardEvent?.(userId, 'over_budget', stopped ? { ...updated, runState: 'stopped' } : updated);
+  }
+
+  // -- GitHub Actions after a merge -----------------------------------------
+
+  private deployBusy = false;
+
+  /** Read the runs of every followed merge whose bridge is online. Runs on a timer. */
+  async deployTick() {
+    if (this.deployBusy) return;
+    this.deployBusy = true;
+    try {
+      for (const card of await this.store.watchedDeploys()) {
+        await this.pollDeploy(card).catch((err) => console.error('deploy:', (err as Error).message));
+      }
+    } finally {
+      this.deployBusy = false;
+    }
+  }
+
+  /** "Check again" (after re-running a workflow on GitHub, say): follow the runs anew, now. */
+  async refreshDeploy(card: Card): Promise<Card | null> {
+    if (!card.deploy) return card;
+    const deploy = { ...card.deploy, watching: true, settledAt: null, startedAt: new Date().toISOString() };
+    const rearmed = await this.store.updateCard(card.id, { deploy });
+    return rearmed && this.pollDeploy(rearmed);
+  }
+
+  private async pollDeploy(card: Card): Promise<Card | null> {
+    const d = card.deploy;
+    const owner = await this.store.cardOwner(card.id);
+    if (!d || !owner || !this.isOnline(owner.deviceId)) return card;
+    let runs: DeployRun[] | null = null;
+    let error: string | null = null;
+    try {
+      const res = await this.request(owner.deviceId, 'deploy.runs', { targets: d.targets }, 120_000);
+      error = res.errors.length ? res.errors.join(' · ') : null;
+      // Nothing could be read: keep what was seen before.
+      runs = error && !res.runs.length ? null : res.runs;
+    } catch (err) {
+      error = (err as Error).message;
+    }
+    const next = nextDeploy(d, runs, error);
+    const updated = await this.store.updateCard(card.id, { deploy: next });
+    if (!updated) return null;
+    this.sendToUser(owner.userId, { type: 'card.updated', card: updated });
+    // Tell once, when following ends with every run finished.
+    const event = DEPLOY_EVENT[next.state];
+    if (d.watching && !next.watching && event) this.onCardEvent?.(owner.userId, event, updated);
+    return updated;
   }
 
   private async touchDevice(deviceId: string) {

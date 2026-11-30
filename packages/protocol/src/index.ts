@@ -319,6 +319,9 @@ export interface Card {
   reopens: number;
   /** What finishing the card did ("Đã merge … vào main"); the agent's report stays in `summary`. */
   outcome: string | null;
+  /** After a merge that reached GitHub: the GitHub Actions runs (CI, auto deploy) of the
+   *  merged commit, followed until they finish. */
+  deploy: CardDeploy | null;
   attachments: Attachment[];
   /** When the card entered its current status (column); columns other than To Do list cards
    *  in this order, newest last. */
@@ -586,7 +589,9 @@ export interface BridgeMethods {
       /** Images to copy into the worktree; the bridge downloads them from the server. */
       attachments: Pick<Attachment, 'id' | 'name' | 'mime'>[];
       /** The card this one continues from. */
-      parent: { cardId: string; title: string; branch: string | null } | null;
+      /** The card this one continues. A question card brings its question and answer
+       *  (and no branch: it changed no code). */
+      parent: { cardId: string; title: string; branch: string | null; question?: string; answer?: string | null } | null;
       /** The board's git settings (base branch, branch prefix, PR flow). */
       git: GitSettings;
       /** Multi-repo board: settings per repo. */
@@ -647,8 +652,11 @@ export interface BridgeMethods {
   'card.finish': {
     params: { cardId: string; action: FinishAction; commitMessage: string; git: GitSettings; repoGit: Record<string, GitSettings> };
     /** `repos`: multi-repo task, the final state of each repo. `usage`: what the agent spent. */
-    result: { prUrl?: string; message: string; repos?: CardRepo[]; usage?: CardUsage | null };
+    /** `deploy`: the commits the merge put on GitHub branches (their Actions runs are followed). */
+    result: { prUrl?: string; message: string; repos?: CardRepo[]; usage?: CardUsage | null; deploy?: DeployTarget[] };
   };
+  /** The GitHub Actions runs of these commits (`gh run list --commit`). */
+  'deploy.runs': { params: { targets: DeployTarget[] }; result: { runs: DeployRun[]; errors: string[] } };
   'card.stop': { params: { cardId: string }; result: { ok: true } };
   'card.focus': { params: { cardId: string }; result: { ok: true } };
   /** Measure cards, finished ones too (the agents' records outlive the worktree). */
@@ -676,6 +684,69 @@ export interface CardStatePatch {
   /** Set by the bridge when it sees the PR merged on GitHub (the task is then done). */
   prUrl?: string | null;
   usage?: CardUsage;
+  /** With the PR merged on GitHub: the merged commit, to follow its Actions runs. */
+  deploy?: DeployTarget[];
+}
+
+/** A commit a finished card put on a GitHub branch. */
+export interface DeployTarget {
+  /** Repo folder on the bridge's machine. */
+  repo: string;
+  /** Repo name shown with its runs. */
+  label: string;
+  branch: string;
+  sha: string;
+}
+
+/** One GitHub Actions run of a merged commit. */
+export interface DeployRun {
+  id: number;
+  repo: string;
+  /** Workflow name ("Deploy", "CI"). */
+  name: string;
+  /** queued | in_progress | waiting | requested | pending | completed */
+  status: string;
+  /** success | failure | cancelled | skipped | timed_out | action_required | neutral …, once completed. */
+  conclusion: string | null;
+  url: string | null;
+  event: string | null;
+  startedAt: string | null;
+  updatedAt: string | null;
+}
+
+/** waiting: no run has started yet. skipped: every run was skipped (nothing deployed). none:
+ *  no workflow ran for the commit. unknown: stopped following before the runs finished (or
+ *  GitHub could not be read). */
+export type DeployState = 'waiting' | 'running' | 'success' | 'failure' | 'skipped' | 'none' | 'unknown';
+
+export interface CardDeploy {
+  targets: DeployTarget[];
+  state: DeployState;
+  runs: DeployRun[];
+  /** When following started (the merge, or a later "check again"). */
+  startedAt: string;
+  checkedAt: string | null;
+  /** Still being followed. */
+  watching: boolean;
+  /** When every run was first seen finished. Following goes on a little longer, for a
+   *  workflow that starts after another one (deploy after CI). */
+  settledAt: string | null;
+  error: string | null;
+}
+
+const RUN_FAILED = new Set(['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required', 'stale']);
+
+export function runFailed(r: DeployRun): boolean {
+  return r.status === 'completed' && RUN_FAILED.has(r.conclusion ?? '');
+}
+
+/** The runs together: still running, something failed, all skipped, or all passed (null: no
+ *  run yet). */
+export function runsState(runs: DeployRun[]): 'running' | 'success' | 'failure' | 'skipped' | null {
+  if (!runs.length) return null;
+  if (runs.some((r) => r.status !== 'completed')) return 'running';
+  if (runs.some(runFailed)) return 'failure';
+  return runs.every((r) => r.conclusion === 'skipped') ? 'skipped' : 'success';
 }
 
 export interface BridgeEvents {
