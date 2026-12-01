@@ -11,6 +11,7 @@
 //     "try again in 2 minutes", "LIMIT: none" gives no reset time) and goes on once a line is
 //     typed into its terminal;
 //   - if it contains "FAIL", reports failure;
+//   - if it contains "NOCHANGE", reports success without changing any file;
 //   - otherwise appends a line to MOCK_CHANGES.md and reports success (in a multi-repo task
 //     folder: in every repo listed in the task, or only the one named by "ONLY: <repo>").
 // Every message goes through the `orca orchestration` CLI, exactly like a real worker.
@@ -102,7 +103,7 @@ function finish(spec, taskId, dispatchId, from, answer) {
   const repos = [...spec.matchAll(/^- `([^`/]+)\/`: its own git repository/gm)].map((m) => m[1]);
   const only = spec.match(/ONLY:\s*(\S+)/)?.[1];
   const dirs = repos.length ? repos.filter((r) => !only || r === only).map((r) => join(process.cwd(), r)) : [process.cwd()];
-  for (const dir of dirs) {
+  for (const dir of /NOCHANGE/.test(spec) ? [] : dirs) {
     const file = join(dir, 'MOCK_CHANGES.md');
     appendFileSync(file, `- ${new Date().toISOString()} ${spec.split('\n')[0].slice(0, 120)}${answer ? ` (answer: ${answer})` : ''}\n`);
     log(`edited ${file}`);
@@ -115,7 +116,7 @@ function finish(spec, taskId, dispatchId, from, answer) {
   }
   if (spec.includes('.localkan/handoff.md')) {
     mkdirSync(join(process.cwd(), '.localkan'), { recursive: true });
-    const saw = [/Project memory/.test(spec) && 'project memory', /continues the earlier task/.test(spec) && 'parent handoff', /Recent work/.test(spec) && 'recent notes', /### The answer/.test(spec) && 'question answer']
+    const saw = [/Project memory/.test(spec) && 'project memory', /continues the earlier task/.test(spec) && 'parent handoff', /Recent work/.test(spec) && 'recent notes', /### The answer/.test(spec) && 'question answer', /runs on a schedule/.test(spec) && 'unattended note']
       .filter(Boolean)
       .join(', ');
     writeFileSync(

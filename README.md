@@ -20,6 +20,10 @@ Your code, worktrees and agent sessions stay on your machine. The server only ke
 - Agents ask you questions through the board; you answer from any device, with images.
 - Live activity log of what the agent is doing (files edited, commands run), read from its own session record.
 
+**Automation**
+- **Routines:** tasks a board runs by itself on a schedule (say, weekdays at 08:00). Each run is a new card, handed to the agent at once and told to decide by itself instead of asking.
+- **Auto-finish**, per card or routine: when the agent reports success, commit, open a PR, or merge the board's way (a PR is merged once its CI passed). A run that changed nothing is closed without merging; a question is closed with its answer kept; anything that fails stays for your review, and you are notified.
+
 **Review and follow-ups**
 - Diff review with line comments, "request changes", and reopening a finished card with a follow-up request.
 - An **Exchange** tab with every report, question, answer and request of a card, plus the agent's handoff note.

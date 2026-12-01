@@ -3240,3 +3240,78 @@ label {
 .deploy-runs li.dim {
   opacity: 0.6;
 }
+
+/* Routines (scheduled tasks) and auto-finish */
+.routines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.routines > p {
+  margin: 0;
+}
+.routine {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.routine.dim {
+  opacity: 0.65;
+}
+.routine p {
+  margin: 0;
+}
+.routine-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.routine-head > svg {
+  width: 16px;
+  height: 16px;
+}
+.routine-toggle {
+  margin-left: auto;
+}
+.day-chips .chip {
+  font: inherit;
+  font-size: 13px;
+  min-width: 38px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.day-chips .chip.on {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.form .time-input {
+  width: auto;
+  flex: none;
+}
+.auto-finish .field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.auto-finish .field-label svg,
+.auto-banner > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.banner.info {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.auto-banner .btn {
+  margin-left: auto;
+}

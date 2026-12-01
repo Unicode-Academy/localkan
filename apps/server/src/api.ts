@@ -19,17 +19,19 @@ import {
   type NotifyPrefs,
   type PushSubscriptionJSON,
   type GitSettings,
+  type AutoFinish,
+  type RoutineSchedule,
+  AUTO_FINISHES,
   DEFAULT_GIT_SETTINGS,
   PLAN_FILE,
-  ANSWER_FILE,
   PLAN_TEXT_MAX,
-  addedText,
   mergeUsage,
   parsePlan,
 } from '@localkan/protocol';
 import { hashPassword, newPairingCode, newToken, normalizePairingCode, sha256, verifyPassword } from './auth.ts';
 import { BridgeRequestError, type Hub } from './hub.ts';
-import { newDeploy } from './deploy.ts';
+import { CardOps, UNATTENDED_NOTE } from './cards.ts';
+import { type Automation, nextRun, validTimeZone } from './routines.ts';
 import { type Push, PushError } from './push.ts';
 import { type CardPatch, type Store, toDevice } from './store.ts';
 
@@ -61,8 +63,9 @@ export function createApi(
   hub: Hub,
   /** `setupToken`: when set, creating the first account needs it (a fresh server reachable from
    *  the Internet could otherwise be claimed by whoever opens it first). */
-  opts: { secureCookies: boolean; dataDir: string; push: Push; setupToken?: string | null },
+  opts: { secureCookies: boolean; dataDir: string; push: Push; ops: CardOps; automation: Automation; setupToken?: string | null },
 ) {
+  const { ops, automation } = opts;
   const api = new Hono<Env>();
   // Card images live on disk under DATA_DIR: <dataDir>/attachments/<cardId>/<attachmentId>.
   const attachmentDir = (cardId: string) => join(opts.dataDir, 'attachments', cardId);
@@ -202,19 +205,6 @@ export function createApi(
   const pushCard = (userId: string, card: Card | null) => {
     if (card) hub.sendToUser(userId, { type: 'card.updated', card });
     return card;
-  };
-
-  /** A file the card's agent wrote (the plan, the answer), read from its worktree; null when
-   *  there is none or the worktree cannot be read (closing goes on either way). */
-  const readAgentFile = async (deviceId: string, cardId: string, file: string): Promise<string | null> => {
-    try {
-      const diff = await hub.request(deviceId, 'card.diff', { cardId }, 60_000);
-      const text = addedText(diff.patch, file)?.trim();
-      return text ? text.slice(0, PLAN_TEXT_MAX) : null;
-    } catch (err) {
-      console.warn(`${file} of card ${cardId} not kept: ${(err as Error).message}`);
-      return null;
-    }
   };
 
   // Devices ------------------------------------------------------------------
@@ -475,22 +465,23 @@ export function createApi(
     return card.attachments.filter((a) => wanted.has(a.id)).map(({ id, name, mime }) => ({ id, name, mime }));
   };
 
-  const parentRef = async (card: Card, deviceId: string) => {
-    if (!card.parentCardId) return null;
-    const r = await store.cardBrief(card.parentCardId);
-    if (!r) return null;
-    if (r.mode !== 'ask') return { cardId: r._id, title: r.title, branch: r.branch ?? null };
-    // A question card: the new card acts on its answer. It changed no code, so the new card
-    // starts from the base branch; the answer is kept on it once done, or still in its worktree.
-    const answer = r.answerText ?? (r.status !== 'done' && r.branch ? await readAgentFile(deviceId, r._id, ANSWER_FILE) : null);
-    return { cardId: r._id, title: r.title, branch: null, question: r.prompt?.trim() || r.title, answer };
-  };
-
   const parseAgent = (agent: unknown): AgentId => {
     if (!AGENTS.includes(agent as AgentId)) throw new HttpError(400, 'Agent không hợp lệ.');
     return agent as AgentId;
   };
   const parseMode = (mode: unknown): CardMode => (mode === 'ask' || mode === 'plan' ? mode : 'act');
+  const parseAutoFinish = (v: unknown): AutoFinish => (AUTO_FINISHES.includes(v as AutoFinish) ? (v as AutoFinish) : 'off');
+  const parseSchedule = (v: unknown): RoutineSchedule => {
+    const s = (v ?? {}) as Partial<RoutineSchedule>;
+    const days = [...new Set((Array.isArray(s.days) ? s.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+    const time = String(s.time ?? '').trim();
+    const m = /^(\d{1,2}):(\d{2})$/.exec(time);
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new HttpError(400, 'Giờ chạy không hợp lệ (dạng 08:00).');
+    if (!days.length) throw new HttpError(400, 'Chọn ít nhất một ngày trong tuần.');
+    const tz = String(s.tz ?? '').trim() || 'UTC';
+    if (!validTimeZone(tz)) throw new HttpError(400, 'Múi giờ không hợp lệ.');
+    return { days, time: `${m[1].padStart(2, '0')}:${m[2]}`, tz };
+  };
   const parseEffort = (effort: unknown): Effort | null => {
     if (effort === null || effort === undefined || effort === '') return null;
     if (!EFFORTS.includes(effort as Effort)) throw new HttpError(400, 'Mức effort không hợp lệ.');
@@ -549,6 +540,7 @@ export function createApi(
       mode?: string;
       parentCardId?: string | null;
       autoPreview?: boolean;
+      autoFinish?: string;
     }>(c);
     if (!b.title?.trim()) throw new HttpError(400, 'Thẻ cần có tiêu đề.');
     const parentCardId = b.parentCardId ? await checkParent(p.id, b.parentCardId, null) : null;
@@ -565,6 +557,7 @@ export function createApi(
       position: (await store.maxTodoPosition(p.id)) + 1,
       parentCardId,
       autoPreview: b.autoPreview === true,
+      autoFinish: parseAutoFinish(b.autoFinish),
     });
     return c.json(pushCard(c.get('userId'), await store.getCard(id)));
   });
@@ -626,10 +619,15 @@ export function createApi(
 
   api.patch('/cards/:id', async (c) => {
     const { card } = await ownCard(c, c.req.param('id'));
-    const b = await body<Partial<Pick<Card, 'title' | 'prompt' | 'agent' | 'model' | 'effort' | 'mode' | 'position' | 'parentCardId' | 'autoPreview'>>>(c);
+    const b = await body<Partial<Pick<Card, 'title' | 'prompt' | 'agent' | 'model' | 'effort' | 'mode' | 'position' | 'parentCardId' | 'autoPreview' | 'autoFinish'>>>(c);
     const patch: CardPatch = {};
     if (b.position !== undefined) patch.position = Number(b.position);
     if (b.autoPreview !== undefined) patch.autoPreview = b.autoPreview === true;
+    if (b.autoFinish !== undefined && card.status !== 'done') {
+      patch.autoFinish = parseAutoFinish(b.autoFinish);
+      // Turning it off (or away from merging) stops a merge waiting for CI.
+      if (patch.autoFinish !== 'merge') patch.autoState = null;
+    }
     // Task content is editable only before an agent picks it up.
     if (card.status === 'todo') {
       if (b.title !== undefined) patch.title = String(b.title).trim() || card.title;
@@ -705,33 +703,11 @@ export function createApi(
   });
 
   api.post('/cards/:id/start', async (c) => {
-    const { card, deviceId, repoPath, userId } = await ownCard(c, c.req.param('id'));
-    if (card.status !== 'todo') throw new HttpError(409, 'Chỉ khởi chạy được thẻ ở cột To Do.');
-    const project = await ownProject(c, card.projectId);
+    const owned = await ownCard(c, c.req.param('id'));
+    if (owned.card.status !== 'todo') throw new HttpError(409, 'Chỉ khởi chạy được thẻ ở cột To Do.');
+    const project = await ownProject(c, owned.card.projectId);
     if (project.status !== 'ready') throw new HttpError(409, 'Bảng chưa sẵn sàng (repo chưa được đăng ký với Orca).');
-    pushCard(userId, await store.updateCard(card.id, { status: 'in_progress', runState: 'starting', error: null, summary: null, pr: null }));
-    try {
-      await hub.request(deviceId, 'card.start', {
-        cardId: card.id,
-        projectId: card.projectId,
-        repoPath,
-        title: card.title,
-        prompt: card.prompt,
-        agent: card.agent,
-        model: card.model,
-        effort: card.effort,
-        lean: project.leanAgents,
-        mode: card.mode,
-        attachments: card.attachments.map(({ id, name, mime }) => ({ id, name, mime })),
-        parent: await parentRef(card, deviceId),
-        git: project.git,
-        repoGit: project.repoGit,
-      });
-    } catch (err) {
-      pushCard(userId, await store.updateCard(card.id, { status: 'todo', runState: 'failed', error: (err as Error).message }));
-      throw err;
-    }
-    return c.json(await store.getCard(card.id));
+    return c.json(await ops.start(owned, project));
   });
 
   // A finished card opened again for a follow-up request: the agent works in a new worktree
@@ -805,14 +781,14 @@ export function createApi(
         projectId: card.projectId,
         repoPath,
         title: card.title,
-        prompt: card.prompt,
+        prompt: card.prompt + (card.routineId ? UNATTENDED_NOTE : ''),
         agent: card.agent,
         model: card.model,
         effort: card.effort,
         lean: project.leanAgents,
         mode: card.mode,
         attachments: card.attachments.map(({ id, name, mime }) => ({ id, name, mime })),
-        parent: await parentRef(card, deviceId),
+        parent: await ops.parentRef(card, deviceId),
         git: project.git,
         repoGit: project.repoGit,
       });
@@ -899,45 +875,91 @@ export function createApi(
   });
 
   api.post('/cards/:id/finish', async (c) => {
-    const { card, deviceId, userId } = await ownCard(c, c.req.param('id'));
-    if (card.status === 'done') throw new HttpError(409, 'Thẻ này đã được hoàn tất rồi.');
+    const owned = await ownCard(c, c.req.param('id'));
+    if (owned.card.status === 'done') throw new HttpError(409, 'Thẻ này đã được hoàn tất rồi.');
     const b = await body<{ action?: FinishAction; commitMessage?: string }>(c);
     const action = b.action ?? 'commit';
     if (!['ship', 'merge_push', 'merge_pr', 'commit', 'pr', 'merge', 'discard'].includes(action)) throw new HttpError(400, 'Hành động không hợp lệ.');
-    const project = await ownProject(c, card.projectId);
-    // A plan or an answer lives in the card's worktree, which finishing removes: keep it on the
-    // card first, so it can still be read (and a plan imported) from Done.
-    if (card.mode === 'plan') {
-      const planText = await readAgentFile(deviceId, card.id, PLAN_FILE);
-      if (planText) await store.updateCard(card.id, { planText });
-    }
-    if (card.mode === 'ask') {
-      const answerText = await readAgentFile(deviceId, card.id, ANSWER_FILE);
-      if (answerText) await store.updateCard(card.id, { answerText });
-    }
-    const res = await hub.request(
-      deviceId,
-      'card.finish',
-      { cardId: card.id, action, commitMessage: b.commitMessage?.trim() || card.title, git: project.git, repoGit: project.repoGit },
-      300_000,
+    const project = await ownProject(c, owned.card.projectId);
+    return c.json(await ops.finish(owned, project, action, b.commitMessage));
+  });
+
+  // -- Routines: tasks a board runs by itself on a schedule ---------------------
+
+  const ownRoutine = async (c: Context<Env>, id: string) => {
+    const r = await store.getRoutine(id);
+    if (!r) throw new HttpError(404, 'Không tìm thấy việc định kỳ.');
+    await ownProject(c, r.projectId);
+    return r;
+  };
+
+  api.get('/projects/:id/routines', async (c) => {
+    const p = await ownProject(c, c.req.param('id'));
+    return c.json(await store.listRoutines(p.id));
+  });
+
+  api.post('/projects/:id/routines', async (c) => {
+    const p = await ownProject(c, c.req.param('id'));
+    const b = await body<Record<string, unknown>>(c);
+    const name = String(b.name ?? '').trim();
+    const prompt = String(b.prompt ?? '').trim();
+    if (!name) throw new HttpError(400, 'Việc định kỳ cần có tên.');
+    if (!prompt) throw new HttpError(400, 'Hãy mô tả việc agent cần làm.');
+    const schedule = parseSchedule(b.schedule);
+    const enabled = b.enabled !== false;
+    return c.json(
+      await store.createRoutine(randomUUID(), p.id, {
+        name,
+        prompt,
+        agent: parseAgent(b.agent ?? 'claude'),
+        model: parseModel(b.model),
+        effort: parseEffort(b.effort),
+        mode: parseMode(b.mode),
+        schedule,
+        autoFinish: parseAutoFinish(b.autoFinish),
+        enabled,
+        nextRunAt: enabled ? nextRun(schedule, new Date()) : null,
+        lastRunAt: null,
+        lastCardId: null,
+        lastError: null,
+      }),
     );
-    const updated = await store.updateCard(card.id, {
-      status: 'done',
-      runState: 'idle',
-      waiting: null,
-      prUrl: res.prUrl ?? card.prUrl,
-      ...(res.repos ? { repos: res.repos } : {}),
-      ...(res.usage ? { usage: mergeUsage(await store.usageBase(card.id), res.usage) } : {}),
-      // The agent's report stays; what finishing did goes beside it.
-      summary: card.summary ?? res.message,
-      outcome: res.message,
-      // The merge reached GitHub: follow its Actions runs (CI, auto deploy).
-      deploy: res.deploy?.length ? newDeploy(res.deploy) : null,
-      error: null,
-      preview: null,
-      pr: null,
-    });
-    return c.json(pushCard(userId, updated));
+  });
+
+  api.patch('/routines/:id', async (c) => {
+    const r = await ownRoutine(c, c.req.param('id'));
+    const b = await body<Record<string, unknown>>(c);
+    const patch: Parameters<Store['updateRoutine']>[1] = {};
+    if (b.name !== undefined) patch.name = String(b.name).trim() || r.name;
+    if (b.prompt !== undefined) patch.prompt = String(b.prompt).trim() || r.prompt;
+    if (b.agent !== undefined) patch.agent = parseAgent(b.agent);
+    if (b.model !== undefined) patch.model = parseModel(b.model);
+    else if (patch.agent && patch.agent !== r.agent) patch.model = null;
+    if (b.effort !== undefined) patch.effort = parseEffort(b.effort);
+    if (b.mode !== undefined) patch.mode = parseMode(b.mode);
+    if (b.autoFinish !== undefined) patch.autoFinish = parseAutoFinish(b.autoFinish);
+    if (b.schedule !== undefined) patch.schedule = parseSchedule(b.schedule);
+    if (b.enabled !== undefined) patch.enabled = b.enabled === true;
+    const schedule = patch.schedule ?? r.schedule;
+    const enabled = patch.enabled ?? r.enabled;
+    if (patch.schedule || patch.enabled !== undefined) patch.nextRunAt = enabled ? nextRun(schedule, new Date()) : null;
+    return c.json(await store.updateRoutine(r.id, patch));
+  });
+
+  api.delete('/routines/:id', async (c) => {
+    const r = await ownRoutine(c, c.req.param('id'));
+    await store.deleteRoutine(r.id);
+    return c.json({ ok: true });
+  });
+
+  /** "Chạy ngay": one run now, besides the schedule. */
+  api.post('/routines/:id/run', async (c) => {
+    const r = await ownRoutine(c, c.req.param('id'));
+    try {
+      return c.json(await automation.run(r, true));
+    } catch (err) {
+      throw new HttpError(409, (err as Error).message);
+    }
   });
 
   // -- GitHub pull requests of a task --------------------------------------------

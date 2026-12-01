@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react';
-import { CirclePause, CornerDownRight, Eye, Hourglass, Image, KeyRound, ListTodo, Plus } from 'lucide-react';
+import { Bot, CalendarClock, CirclePause, CornerDownRight, Eye, Hourglass, Image, KeyRound, ListTodo, Plus } from 'lucide-react';
 import {
+  AUTO_FINISH_LABELS,
   type Card,
   CARD_STATUS_LABELS,
   CARD_STATUSES,
@@ -229,6 +230,16 @@ function CardTile({
         </span>
         {MODE_TAGS[card.mode] && <span className="tag">{MODE_TAGS[card.mode]}</span>}
         {card.reopens > 0 && <span className="tag" title="Thẻ đã được mở lại để làm bổ sung">vòng {card.reopens + 1}</span>}
+        {card.routineId && (
+          <span className="tag" title="Tạo bởi việc định kỳ">
+            <CalendarClock />
+          </span>
+        )}
+        {card.autoFinish !== 'off' && card.status !== 'done' && (
+          <span className="tag" title={`Khi agent xong: ${AUTO_FINISH_LABELS[card.autoFinish]}`}>
+            <Bot /> {card.autoState === 'waiting_ci' ? 'chờ CI' : 'tự động'}
+          </span>
+        )}
         {card.repos.length > 0 && (
           <span className="tag" title={card.repos.map((r) => r.name).join(', ')}>
             {card.repos.length} repo

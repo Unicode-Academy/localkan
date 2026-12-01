@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, BellOff, Brain, CircleDollarSign, Eye, GitBranch, Globe, Kanban, LayoutDashboard, Plus, Settings2, Smartphone } from 'lucide-react';
+import { Bell, BellOff, Brain, CalendarClock, CircleDollarSign, Eye, GitBranch, Globe, Kanban, LayoutDashboard, Plus, Settings2, Smartphone } from 'lucide-react';
 import { formatUsd, summarizeUsage, type Card, type Device, type LogLine, type Project, type ServerToWeb } from '@localkan/protocol';
 import { api, type AuthState, connectLive } from './api.ts';
 import { AuthScreen } from './components/AuthScreen.tsx';
@@ -13,6 +13,7 @@ import { CardPanel } from './components/CardPanel.tsx';
 import { DevicesDialog } from './components/DevicesDialog.tsx';
 import { Dialog } from './components/Dialog.tsx';
 import { MemoryDialog } from './components/MemoryDialog.tsx';
+import { RoutinesDialog } from './components/RoutinesDialog.tsx';
 import { ProjectPreview } from './components/PreviewTab.tsx';
 import { RemoteBrowser } from './components/RemoteBrowser.tsx';
 import { ProjectDialog } from './components/ProjectDialog.tsx';
@@ -68,7 +69,7 @@ function Workspace({ email, onLogout }: { email: string; onLogout: () => void })
   const [logs, setLogs] = useState<Record<string, LogLine[]>>({});
   const [projectId, setProjectId] = useState<string | null>(readLastProject);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'devices' | 'project' | 'board' | 'cost' | 'memory' | 'preview' | 'browser' | 'notify' | 'git' | null>(null);
+  const [dialog, setDialog] = useState<'devices' | 'project' | 'board' | 'cost' | 'memory' | 'routines' | 'preview' | 'browser' | 'notify' | 'git' | null>(null);
   const [pushOn, setPushOn] = useState<boolean | null>(null);
   const [live, setLive] = useState(false);
   const toasts = useToasts();
@@ -359,6 +360,16 @@ function Workspace({ email, onLogout }: { email: string; onLogout: () => void })
           {project && !overview && (
             <button
               className="btn ghost"
+              onClick={() => setDialog('routines')}
+              title="Việc định kỳ: agent tự chạy theo lịch, tự duyệt hoặc merge nếu bạn chọn"
+              aria-label="Việc định kỳ"
+            >
+              <CalendarClock /><span className="topbar-label hide-2"> Định kỳ</span>
+            </button>
+          )}
+          {project && !overview && (
+            <button
+              className="btn ghost"
               onClick={() => setDialog('preview')}
               title="Chạy và xem trước thư mục dự án (nhánh đang checkout, thường là main)"
               aria-label={`Xem trước ${project.baseRef ?? 'main'}`}
@@ -496,6 +507,7 @@ function Workspace({ email, onLogout }: { email: string; onLogout: () => void })
           />
         )}
         {dialog === 'memory' && project && <MemoryDialog project={project} onClose={() => setDialog(null)} toasts={toasts} />}
+        {dialog === 'routines' && project && <RoutinesDialog project={project} onClose={() => setDialog(null)} toasts={toasts} />}
         {dialog === 'browser' && project && (
           <Dialog title={`Trình duyệt dùng chung · ${project.name}`} onClose={() => setDialog(null)} wide>
             <RemoteBrowser project={project} cards={projectCards} toasts={toasts} />

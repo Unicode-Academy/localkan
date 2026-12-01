@@ -26,6 +26,7 @@ import { Markdown } from './Markdown.tsx';
 import { ExchangeView, Outcome } from './ExchangeView.tsx';
 import { ActOnAnswer } from './ActOnAnswer.tsx';
 import { DeploySection } from './DeployView.tsx';
+import { AutoFinishBanner, AutoFinishControl } from './AutoFinish.tsx';
 import { PlanView } from './PlanView.tsx';
 import { EffortSelect, ModelSelect } from './ModelSelect.tsx';
 import { Dialog } from './Dialog.tsx';
@@ -139,6 +140,7 @@ export function CardPanel({
         </div>
 
         {card.error && <div className="banner error">{card.error}</div>}
+        <AutoFinishBanner card={card} toasts={toasts} />
         {card.summary && card.status !== 'todo' && (
           <div className="summary">
             <div className="summary-head">Agent báo cáo</div>
@@ -521,6 +523,7 @@ function TaskTab({ card, cards, models, toasts }: { card: Card; cards: Card[]; m
         )}
         <pre className="prompt">{card.prompt || '(không có mô tả)'}</pre>
         {card.attachments.length > 0 && <ImageAttachments existing={card.attachments} onError={toasts.error} />}
+        <AutoFinishControl card={card} toasts={toasts} />
         {card.worktreePath && (
           <p className="muted small">
             Worktree: <code>{card.worktreePath}</code>
@@ -564,6 +567,7 @@ function TaskTab({ card, cards, models, toasts }: { card: Card; cards: Card[]; m
         />
       </div>
       <ParentSelect cards={cards} value={parentCardId} onChange={setParentCardId} excludeId={card.id} />
+      <AutoFinishControl card={card} toasts={toasts} />
       <div className="row wrap pickers">
         <select
           value={agent}

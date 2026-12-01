@@ -304,6 +304,12 @@ export interface Card {
   preview: PreviewInfo | null;
   /** Start a preview (with a password-protected phone link) as soon as the agent reports done. */
   autoPreview: boolean;
+  /** What to do when the agent reports success, without waiting for your review. */
+  autoFinish: AutoFinish;
+  /** Auto-finish is waiting for the PR's CI to pass before merging. */
+  autoState: 'waiting_ci' | null;
+  /** Made by this routine (a scheduled task). */
+  routineId: string | null;
   /** Planning card: when its tasks were imported into To Do, and how many. */
   planImport: { at: string; count: number } | null;
   /** Planning card: its plan file, kept on the card when it closes (the worktree that held it
@@ -537,6 +543,53 @@ export type TerminalKey = 'approve' | 'reject' | 'enter' | 'esc' | 'up' | 'down'
 /** `ship` (multi-repo boards): every repo its own way — merge its PR, merge and push, or merge
  *  locally — skipping repos without changes. */
 export type FinishAction = 'ship' | 'merge_push' | 'merge_pr' | 'commit' | 'pr' | 'merge' | 'discard';
+
+/**
+ * When the agent reports success: `off` waits for your review; `commit` commits on the task
+ * branch; `pr` opens a pull request; `merge` merges the board's way (a PR once its CI passed,
+ * merge and push, or local merge). Either way a task that changed nothing is closed without
+ * merging, and a question or plan is simply closed (its answer kept).
+ */
+export type AutoFinish = 'off' | 'commit' | 'pr' | 'merge';
+export const AUTO_FINISHES: readonly AutoFinish[] = ['off', 'commit', 'pr', 'merge'];
+export const AUTO_FINISH_LABELS: Record<AutoFinish, string> = {
+  off: 'Để tôi review',
+  commit: 'Tự commit vào nhánh',
+  pr: 'Tự mở Pull Request',
+  merge: 'Tự merge (PR thì chờ CI qua)',
+};
+
+/** When a routine runs: on these weekdays (0 = Sunday) at `time` ("08:00") in `tz`. */
+export interface RoutineSchedule {
+  days: number[];
+  time: string;
+  /** IANA time zone, e.g. "Asia/Ho_Chi_Minh". */
+  tz: string;
+}
+
+/** A task the board runs by itself on a schedule: each run is a new card, started at once. */
+export interface Routine {
+  id: string;
+  projectId: string;
+  name: string;
+  prompt: string;
+  agent: AgentId;
+  model: string | null;
+  effort: Effort | null;
+  mode: CardMode;
+  schedule: RoutineSchedule;
+  autoFinish: AutoFinish;
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastCardId: string | null;
+  /** Why the last run did not start, if it did not. */
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RoutineInput = Pick<Routine, 'name' | 'prompt' | 'agent' | 'model' | 'effort' | 'mode' | 'schedule' | 'autoFinish' | 'enabled'>;
 
 // ---------------------------------------------------------------------------
 // Server <-> bridge wire protocol (JSON over WebSocket)

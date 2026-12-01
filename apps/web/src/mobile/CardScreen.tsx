@@ -20,6 +20,7 @@ import { ReopenBox } from '../components/ReopenBox.tsx';
 import { ExchangeView, Outcome } from '../components/ExchangeView.tsx';
 import { ActOnAnswer } from '../components/ActOnAnswer.tsx';
 import { DeploySection } from '../components/DeployView.tsx';
+import { AutoFinishBanner } from '../components/AutoFinish.tsx';
 import { DraftImages, useImageDraft, type ImageDraft } from '../components/DraftImages.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { FinishBox, LogTab, WaitingBox, type Run } from '../components/CardPanel.tsx';
@@ -118,6 +119,7 @@ export function CardScreen({
         </div>
 
         {card.error && <div className="banner error">{card.error}</div>}
+        <AutoFinishBanner card={card} toasts={toasts} />
 
         {card.status === 'needs_input' && card.waiting && (
           <WaitingBox card={card} cards={cards} project={project} toasts={toasts} busy={busy} run={run} />

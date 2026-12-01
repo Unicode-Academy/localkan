@@ -23,6 +23,9 @@ import type {
   TerminalKey,
   Effort,
   BudgetSettings,
+  AutoFinish,
+  Routine,
+  RoutineInput,
 } from '@localkan/protocol';
 
 export class ApiError extends Error {
@@ -72,9 +75,12 @@ export const api = {
   refreshUsage: (id: string) => call<{ measured: number }>('POST', `/projects/${id}/usage/refresh`),
 
   cards: (projectId: string) => call<Card[]>('GET', `/projects/${projectId}/cards`),
-  createCard: (projectId: string, c: Pick<Card, 'title' | 'prompt' | 'agent' | 'model' | 'mode' | 'parentCardId'> & { effort?: Effort | null; autoPreview?: boolean }) =>
+  createCard: (
+    projectId: string,
+    c: Pick<Card, 'title' | 'prompt' | 'agent' | 'model' | 'mode' | 'parentCardId'> & { effort?: Effort | null; autoPreview?: boolean; autoFinish?: AutoFinish },
+  ) =>
     call<Card>('POST', `/projects/${projectId}/cards`, c),
-  updateCard: (id: string, patch: Partial<Pick<Card, 'title' | 'prompt' | 'agent' | 'model' | 'effort' | 'mode' | 'position' | 'parentCardId' | 'autoPreview'>>) =>
+  updateCard: (id: string, patch: Partial<Pick<Card, 'title' | 'prompt' | 'agent' | 'model' | 'effort' | 'mode' | 'position' | 'parentCardId' | 'autoPreview' | 'autoFinish'>>) =>
     call<Card>('PATCH', `/cards/${id}`, patch),
   /** Planning card: create a To Do card for each chosen task, in order. */
   /** Each task may carry its own model and effort; the others take `model` / `effort`. */
@@ -93,6 +99,11 @@ export const api = {
   projectRepo: (id: string) => call<RepoInfo & { children?: { name: string; info: RepoInfo }[] }>('GET', `/projects/${id}/repo`),
   saveGit: (id: string, git: GitSettings & { repos?: Record<string, GitSettings> }) => call<Project>('PUT', `/projects/${id}/git`, git),
   prRefresh: (cardId: string) => call<{ pr: PrInfo | null }>('POST', `/cards/${cardId}/pr/refresh`),
+  routines: (projectId: string) => call<Routine[]>('GET', `/projects/${projectId}/routines`),
+  createRoutine: (projectId: string, r: RoutineInput) => call<Routine>('POST', `/projects/${projectId}/routines`, r),
+  updateRoutine: (id: string, patch: Partial<RoutineInput>) => call<Routine>('PATCH', `/routines/${id}`, patch),
+  deleteRoutine: (id: string) => call('DELETE', `/routines/${id}`),
+  runRoutine: (id: string) => call<Card>('POST', `/routines/${id}/run`),
   refreshDeploy: (cardId: string) => call<Card>('POST', `/cards/${cardId}/deploy/refresh`),
   prSync: (cardId: string) => call<{ ok: boolean; conflict: boolean; message: string }>('POST', `/cards/${cardId}/pr/sync`),
   pushConfig: () => call<{ publicKey: string; devices: number }>('GET', '/push/config'),

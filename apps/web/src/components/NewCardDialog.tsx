@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AGENT_LABELS, AGENTS, CARD_MODES, type AgentId, type Card, type CardMode, type Effort } from '@localkan/protocol';
+import { AGENT_LABELS, AGENTS, CARD_MODES, type AgentId, type AutoFinish, type Card, type CardMode, type Effort } from '@localkan/protocol';
 import { api } from '../api.ts';
 import { useAgentModels } from '../hooks.ts';
 import { MODE_LABELS, MODE_PROMPT } from '../modes.ts';
@@ -9,6 +9,7 @@ import { Dialog } from './Dialog.tsx';
 import { ImageAttachments, imagesFromClipboard, acceptImages } from './ImageAttachments.tsx';
 import { EffortSelect, ModelSelect } from './ModelSelect.tsx';
 import { ParentSelect } from './ParentSelect.tsx';
+import { AUTO_FINISH_HINT, AutoFinishSelect } from './AutoFinish.tsx';
 import type { ToastApi } from './Toasts.tsx';
 import { appendPhrase, VoiceButton } from './VoiceButton.tsx';
 
@@ -38,6 +39,7 @@ export function NewCardDialog({
   const [mode, setMode] = useState<CardMode>(initialMode);
   const [images, setImages] = useState<File[]>([]);
   const [parentCardId, setParentCardId] = useState<string | null>(null);
+  const [autoFinish, setAutoFinish] = useState<AutoFinish>('off');
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
@@ -50,7 +52,7 @@ export function NewCardDialog({
     }
     setBusy(true);
     try {
-      const card = await api.createCard(projectId, { title: finalTitle, prompt, agent, model, effort, mode, parentCardId });
+      const card = await api.createCard(projectId, { title: finalTitle, prompt, agent, model, effort, mode, parentCardId, autoFinish });
       saveLastChoice(agent, model, effort);
       if (images.length) {
         try {
@@ -115,6 +117,11 @@ export function NewCardDialog({
           />
         </div>
         <ParentSelect cards={cards} value={parentCardId} onChange={setParentCardId} />
+        <div className="field auto-finish">
+          <span className="field-label">Tự động khi agent xong</span>
+          <AutoFinishSelect value={autoFinish} onChange={setAutoFinish} />
+          {autoFinish !== 'off' && <span className="muted small hint">{AUTO_FINISH_HINT}</span>}
+        </div>
         <div className="row wrap pickers">
           <select
             value={agent}

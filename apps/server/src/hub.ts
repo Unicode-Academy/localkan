@@ -51,6 +51,8 @@ export class Hub {
   private readonly bridges = new Map<string, BridgeConn>();
 
   private readonly onCardEvent?: (userId: string, event: CardEventName, card: Card) => void;
+  /** Every change a bridge made to a card (auto-finish follows them). */
+  onCardChange?: (before: Card, after: Card) => void;
 
   constructor(store: Store, opts: { onCardEvent?: (userId: string, event: CardEventName, card: Card) => void } = {}) {
     this.store = store;
@@ -203,6 +205,7 @@ export class Hub {
     // Notifications: done, needs you, failed (only on the transition, not on re-syncs).
     const event = card ? cardEvent(owned.card, card) : null;
     if (card && event) this.onCardEvent?.(owned.userId, event, card);
+    if (card) this.onCardChange?.(owned.card, card);
     // "Preview when done": start it the moment the agent reports success, so the phone link
     // is ready by the time you open the card.
     const justFinished = owned.card.status !== 'review' && rest.status === 'review' && rest.runState === 'succeeded';

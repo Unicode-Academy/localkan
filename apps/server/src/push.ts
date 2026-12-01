@@ -184,7 +184,10 @@ export type CardEventName =
   | 'over_budget'
   | 'deploy_ok'
   | 'deploy_failed'
-  | 'deploy_skipped';
+  | 'deploy_skipped'
+  | 'auto_done'
+  | 'auto_empty'
+  | 'auto_failed';
 
 const EVENT_KIND: Record<CardEventName, NotifyKind> = {
   agent_done: 'done',
@@ -197,6 +200,9 @@ const EVENT_KIND: Record<CardEventName, NotifyKind> = {
   deploy_ok: 'done',
   deploy_failed: 'failed',
   deploy_skipped: 'done',
+  auto_done: 'done',
+  auto_empty: 'done',
+  auto_failed: 'failed',
 };
 
 export function eventKind(e: CardEventName): NotifyKind {
@@ -207,7 +213,8 @@ export function eventKind(e: CardEventName): NotifyKind {
 export function cardEvent(before: Card, after: Card): CardEventName | null {
   if (after.status === 'done' && before.status !== 'done' && after.prUrl) return 'pr_merged'; // merged on GitHub
   if (after.status === 'review' && before.status !== 'review') {
-    if (after.runState === 'succeeded') return 'agent_done';
+    // A card that finishes itself tells when it did (auto_done), not "waiting for review".
+    if (after.runState === 'succeeded') return after.autoFinish === 'off' ? 'agent_done' : null;
     if (after.runState === 'failed') return 'agent_failed';
     return null; // stopped by you
   }
@@ -269,6 +276,12 @@ export function cardPayload(event: CardEventName, card: Card, projectName: strin
       deploy_skipped: `${names} bị bỏ qua (điều kiện của workflow không khớp).`,
     }[event];
     return { ...base, tag: `deploy-${card.id}`, title: `${head}: ${card.title}`, body: clip(`${projectName} — ${body}`) };
+  }
+  if (event === 'auto_done' || event === 'auto_empty' || event === 'auto_failed') {
+    const head = { auto_done: '🤖 Đã tự hoàn tất', auto_empty: '⏭ Không có thay đổi', auto_failed: '⚠ Chưa tự hoàn tất được' }[event];
+    // A question or check: its report is the news. Code: what finishing did (merged, PR…).
+    const text = event === 'auto_failed' ? card.error : card.mode !== 'act' ? card.summary : card.outcome;
+    return { ...base, title: `${head}: ${card.title}`, body: clip(text ? `${where} — ${text}` : where) };
   }
   if (event === 'pr_merged') {
     return { ...base, title: `⑂ Đã merge PR: ${card.title}`, body: clip(card.summary ? `${projectName} — ${card.summary}` : projectName) };

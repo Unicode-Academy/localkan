@@ -22,6 +22,9 @@ import type {
   RunState,
   WaitingInfo,
   CardRepo,
+  AutoFinish,
+  Routine,
+  RoutineSchedule,
   GitSettings,
   PrInfo,
   ProjectRepo,
@@ -98,6 +101,9 @@ interface CardDoc {
   parentCardId: string | null;
   preview: PreviewInfo | null;
   autoPreview?: boolean;
+  autoFinish?: AutoFinish;
+  autoState?: 'waiting_ci' | null;
+  routineId?: string | null;
   planImport?: { at: string; count: number } | null;
   planText?: string | null;
   answerText?: string | null;
@@ -125,6 +131,50 @@ export type CardPatch = Partial<Omit<Card, 'id' | 'projectId' | 'attachments' | 
   overBudgetLimit?: number | null;
   usageBase?: CardUsage | null;
 };
+
+interface RoutineDoc {
+  _id: string;
+  projectId: string;
+  name: string;
+  prompt: string;
+  agent: AgentId;
+  model: string | null;
+  effort: Effort | null;
+  mode: CardMode;
+  schedule: RoutineSchedule;
+  autoFinish: AutoFinish;
+  enabled: boolean;
+  nextRunAt: Date | null;
+  lastRunAt: Date | null;
+  lastCardId: string | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type RoutineFields = Omit<RoutineDoc, '_id' | 'projectId' | 'createdAt' | 'updatedAt'>;
+
+function toRoutine(r: RoutineDoc): Routine {
+  return {
+    id: r._id,
+    projectId: r.projectId,
+    name: r.name,
+    prompt: r.prompt,
+    agent: r.agent,
+    model: r.model ?? null,
+    effort: r.effort ?? null,
+    mode: r.mode,
+    schedule: r.schedule,
+    autoFinish: r.autoFinish ?? 'off',
+    enabled: r.enabled,
+    nextRunAt: r.nextRunAt?.toISOString() ?? null,
+    lastRunAt: r.lastRunAt?.toISOString() ?? null,
+    lastCardId: r.lastCardId ?? null,
+    lastError: r.lastError ?? null,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+  };
+}
 
 export interface CardOwner {
   card: Card;
@@ -192,6 +242,9 @@ export function toCard(c: CardDoc): Card {
     parentCardId: c.parentCardId ?? null,
     preview: c.preview ?? null,
     autoPreview: c.autoPreview ?? false,
+    autoFinish: c.autoFinish ?? 'off',
+    autoState: c.autoState ?? null,
+    routineId: c.routineId ?? null,
     planImport: c.planImport ?? null,
     planText: c.planText ?? null,
     answerText: c.answerText ?? null,
@@ -220,6 +273,7 @@ export class Store {
   readonly devices: Collection<DeviceDoc>;
   readonly projects: Collection<ProjectDoc>;
   readonly cards: Collection<CardDoc>;
+  readonly routines: Collection<RoutineDoc>;
   /** Card ownership never changes, and bridge events check it on every log batch. */
   private readonly owners = new Map<string, { userId: string; deviceId: string; projectId: string }>();
 
@@ -232,6 +286,7 @@ export class Store {
     this.devices = this.db.collection('devices');
     this.projects = this.db.collection('projects');
     this.cards = this.db.collection('cards');
+    this.routines = this.db.collection('routines');
   }
 
   /** Connect and make sure indexes exist. `dbName` overrides the database in the URL. */
@@ -260,6 +315,9 @@ export class Store {
       this.cards.createIndex({ projectId: 1, status: 1, position: 1 }),
       this.cards.createIndex({ parentCardId: 1 }),
       this.cards.createIndex({ 'attachments.id': 1 }),
+      this.cards.createIndex({ autoState: 1 }, { sparse: true }),
+      this.routines.createIndex({ projectId: 1, createdAt: 1 }),
+      this.routines.createIndex({ enabled: 1, nextRunAt: 1 }),
     ]);
   }
 
@@ -368,6 +426,10 @@ export class Store {
     return (await this.projects.find({ userId }).sort({ createdAt: 1 }).toArray()).map(toProject);
   }
 
+  async projectUserId(id: string): Promise<string | null> {
+    return (await this.projects.findOne({ _id: id }, { projection: { userId: 1 } }))?.userId ?? null;
+  }
+
   async getProject(id: string, userId?: string): Promise<Project | null> {
     const p = await this.projects.findOne(userId ? { _id: id, userId } : { _id: id });
     return p ? toProject(p) : null;
@@ -409,6 +471,7 @@ export class Store {
   async deleteProject(id: string): Promise<string[]> {
     const cardIds = (await this.cards.find({ projectId: id }, { projection: { _id: 1 } }).toArray()).map((c) => c._id);
     await this.cards.deleteMany({ projectId: id });
+    await this.routines.deleteMany({ projectId: id });
     await this.projects.deleteOne({ _id: id });
     for (const c of cardIds) this.owners.delete(c);
     return cardIds;
@@ -472,6 +535,8 @@ export class Store {
     position: number;
     parentCardId: string | null;
     autoPreview?: boolean;
+    autoFinish?: AutoFinish;
+    routineId?: string | null;
   }) {
     const now = new Date();
     await this.cards.insertOne({
@@ -496,6 +561,8 @@ export class Store {
       parentCardId: c.parentCardId,
       preview: null,
       autoPreview: c.autoPreview ?? false,
+      autoFinish: c.autoFinish ?? 'off',
+      routineId: c.routineId ?? null,
       attachments: [],
       statusAt: now,
       createdAt: now,
@@ -523,6 +590,43 @@ export class Store {
   }
 
   /** Minimal facts about a card (used for parent references). */
+  // routines (scheduled tasks) ------------------------------------------------
+
+  async listRoutines(projectId: string): Promise<Routine[]> {
+    return (await this.routines.find({ projectId }).sort({ createdAt: 1 }).toArray()).map(toRoutine);
+  }
+
+  async getRoutine(id: string): Promise<Routine | null> {
+    const r = await this.routines.findOne({ _id: id });
+    return r ? toRoutine(r) : null;
+  }
+
+  async createRoutine(id: string, projectId: string, f: RoutineFields): Promise<Routine> {
+    const now = new Date();
+    const doc: RoutineDoc = { _id: id, projectId, ...f, createdAt: now, updatedAt: now };
+    await this.routines.insertOne(doc);
+    return toRoutine(doc);
+  }
+
+  async updateRoutine(id: string, patch: Partial<RoutineFields>): Promise<Routine | null> {
+    const r = await this.routines.findOneAndUpdate({ _id: id }, { $set: { ...patch, updatedAt: new Date() } }, { returnDocument: 'after' });
+    return r ? toRoutine(r) : null;
+  }
+
+  async deleteRoutine(id: string) {
+    await this.routines.deleteOne({ _id: id });
+  }
+
+  /** Enabled routines whose time has come. */
+  async dueRoutines(now: Date): Promise<Routine[]> {
+    return (await this.routines.find({ enabled: true, nextRunAt: { $ne: null, $lte: now } }).limit(50).toArray()).map(toRoutine);
+  }
+
+  /** Cards whose auto-merge waits for their PR's CI. */
+  async cardsWaitingCi(): Promise<Card[]> {
+    return (await this.cards.find({ autoState: 'waiting_ci' }).limit(100).toArray()).map(toCard);
+  }
+
   /** Cards whose merged commit's GitHub Actions runs are still being followed. */
   async watchedDeploys(): Promise<Card[]> {
     return (await this.cards.find({ 'deploy.watching': true }).limit(200).toArray()).map(toCard);

@@ -19,7 +19,10 @@ import { WebSocketServer } from 'ws';
 import { createApi, deviceForToken, SESSION_COOKIE, sessionUserId } from './api.ts';
 import { DEPLOY_POLL_MS } from './deploy.ts';
 import { Hub } from './hub.ts';
-import { cardPayload, eventKind, Push } from './push.ts';
+import { CardOps } from './cards.ts';
+import { Automation, AUTOMATION_TICK_MS } from './routines.ts';
+import type { Card } from '@localkan/protocol';
+import { cardPayload, eventKind, Push, type CardEventName } from './push.ts';
 import { Store } from './store.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -37,21 +40,28 @@ const store = await Store.connect(process.env.DATABASE_URL, process.env.DATABASE
 });
 console.log(`MongoDB connected (database: ${store.db.databaseName})`);
 const push = await Push.init(store.db);
-const hub = new Hub(store, {
-  // Push "done / needs you / failed" to the user's devices.
-  onCardEvent: (userId, event, card) => {
-    store
-      .getProject(card.projectId)
-      .then((p) => push.notify(userId, eventKind(event), cardPayload(event, card, p?.name ?? 'Localkan', p?.budget.cardUsd)))
-      .catch((err: Error) => console.error('notify:', err.message));
-  },
+// Push "done / needs you / failed" to the user's devices.
+const onCardEvent = (userId: string, event: CardEventName, card: Card) => {
+  store
+    .getProject(card.projectId)
+    .then((p) => push.notify(userId, eventKind(event), cardPayload(event, card, p?.name ?? 'Localkan', p?.budget.cardUsd)))
+    .catch((err: Error) => console.error('notify:', err.message));
+};
+const hub = new Hub(store, { onCardEvent });
+const ops = new CardOps(store, hub);
+// Routines (scheduled tasks) and auto-finish (cards that close themselves when the agent is done).
+const automation = new Automation(store, hub, ops, {
+  onCardEvent,
+  notify: (userId, kind, payload) => void push.notify(userId, kind, payload).catch((err: Error) => console.error('notify:', err.message)),
 });
+hub.onCardChange = (before, after) => void automation.onCardChanged(before, after).catch((err: Error) => console.error('auto-finish:', err.message));
+setInterval(() => void automation.tick(), AUTOMATION_TICK_MS);
 
 // Follow GitHub Actions (CI, auto deploy) of merged cards until their runs finish.
 setInterval(() => void hub.deployTick(), DEPLOY_POLL_MS);
 
 const app = new Hono();
-app.route('/api', createApi(store, hub, { secureCookies: process.env.SECURE_COOKIES === '1', dataDir: DATA_DIR, push, setupToken: process.env.SETUP_TOKEN?.trim() || null }));
+app.route('/api', createApi(store, hub, { secureCookies: process.env.SECURE_COOKIES === '1', dataDir: DATA_DIR, push, ops, automation, setupToken: process.env.SETUP_TOKEN?.trim() || null }));
 app.get('/healthz', (c) => c.json({ ok: true }));
 
 if (existsSync(WEB_DIST)) {

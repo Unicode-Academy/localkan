@@ -225,6 +225,28 @@ Bấm vào thông báo để mở đúng việc đó: trên điện thoại là 
 - **Ảnh ở mọi bước:** giao việc, trả lời câu hỏi, yêu cầu sửa và yêu cầu bổ sung đều đính kèm được ảnh (dán thẳng ảnh chụp màn hình).
 - **Hỏi xong làm luôn:** thẻ hỏi (chế độ Hỏi) có ô **Làm luôn từ câu trả lời**. Ô này tạo thẻ làm việc nối tiếp; agent nhận câu hỏi và toàn bộ câu trả lời làm ngữ cảnh, bạn chỉ cần ghi muốn làm gì.
 
+## Việc định kỳ và tự hoàn tất
+
+**Việc định kỳ** (nút **Định kỳ** trên thanh trên cùng; trên điện thoại: menu ☰ → Định kỳ): việc bảng tự chạy theo lịch, ví dụ T2–T6 lúc 08:00 theo múi giờ của bạn.
+
+- Tới giờ, Localkan tạo một thẻ mới (tên kèm ngày) và giao luôn cho agent. Agent được dặn tự quyết định, không hỏi lại, và nếu không có gì cần làm thì không sửa gì.
+- Lần chạy trước còn đang chạy thì lần này bị bỏ qua. Máy chạy bridge offline lúc tới giờ thì bạn được báo.
+- **Chạy ngay** để thử một lần mà không chờ lịch.
+
+**Tự động khi agent xong** (chọn cho từng thẻ, hoặc cho việc định kỳ):
+
+| Lựa chọn | Khi agent báo xong |
+| :-- | :-- |
+| Để tôi review | Như thẻ thường (mặc định). |
+| Tự commit vào nhánh | Commit, giữ nhánh. |
+| Tự mở Pull Request | Mở PR để bạn merge trên GitHub. |
+| Tự merge | Merge theo cách của bảng. Bảng dùng PR thì chờ CI qua mới merge (không có CI thì merge sau 3 phút); Merge rồi push hoặc merge cục bộ thì merge ngay. |
+
+- Agent không thay đổi gì: thẻ tự đóng, không merge.
+- Thẻ hỏi hoặc lập kế hoạch: tự đóng, câu trả lời được giữ lại.
+- Lỗi (CI lỗi, xung đột, GitHub từ chối merge): thẻ ở lại Review kèm lý do, và bạn được báo. Trong lúc chờ CI, bấm **Thôi, để tôi review** để tự xử lý.
+- Thông báo: 🤖 Đã tự hoàn tất, ⏭ Không có thay đổi, ⚠ Chưa tự hoàn tất được.
+
 ## Theo dõi deploy sau merge
 
 Khi bạn hoàn tất thẻ bằng cách đưa code lên GitHub (Merge & push, Merge PR, hoặc PR được merge thẳng trên GitHub), Localkan theo dõi các **GitHub Actions** run của commit vừa merge cho tới khi chạy xong:
